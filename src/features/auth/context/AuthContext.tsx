@@ -8,6 +8,8 @@ import {
 import * as SecureStore from "expo-secure-store";
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { Platform } from "react-native";
+import { supabase } from "@/lib/supabase";
+import { Session, User as SupabaseUser } from "@supabase/supabase-js";
 
 export interface RegisteredUser {
   email: string;
@@ -17,11 +19,16 @@ export interface RegisteredUser {
 
 export interface AuthContextType {
   user: User | null;
-  isAuthenticated: boolean;
+  supabaseUser: SupabaseUser | null;
+  session: Session | null;
+  loading: boolean;
   isLoading: boolean;
+  isAuthenticated: boolean;
   rememberMe: boolean;
   hasRegisteredUsers: boolean;
   accessToken: string | null;
+  signOut: () => Promise<void>;
+  logout: () => Promise<void>;
   login: (
     emailOrUsername: string,
     password: string,
@@ -34,7 +41,6 @@ export interface AuthContextType {
     password: string;
     smartNotifications?: boolean;
   }) => Promise<{ success: boolean; message?: string }>;
-  logout: () => Promise<void>;
   updateProfile: (updated: Partial<User>) => Promise<void>;
   verifyBiometric: (type: "face" | "fingerprint") => Promise<boolean>;
   toggleBiometrics: (enabled?: boolean) => Promise<void>;
@@ -56,10 +62,13 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
+  const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
+  const [supabaseUser, setSupabaseUser] = useState<SupabaseUser | null>(null);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [rememberMe, setRememberMe] = useState<boolean>(true);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [loading, setLoading] = useState<boolean>(true);
+  const isLoading = loading;
   const [hasRegisteredUsers, setHasRegisteredUsers] = useState<boolean>(false);
   const [accessToken, setAccessToken] = useState<string | null>("vf_local_active");
 
@@ -92,127 +101,242 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     });
   };
 
-  // ─── Muat sesi tersimpan saat aplikasi dibuka ─────────────────────
-  useEffect(() => {
-    (async () => {
-      try {
-        let registeredUsers = await getRegisteredUsers();
-        // Bersihkan akun dummy bawaan yang sempat tersimpan sebelumnya
-        registeredUsers = registeredUsers.filter(
-          (u) =>
-            u.user.id !== "usr_demo_03" &&
-            u.email.toLowerCase() !== "demo@vorfine.com"
-        );
-        await saveRegisteredUsers(registeredUsers);
-        setHasRegisteredUsers(registeredUsers.length > 0);
+  // Helper: Konversi Supabase User ke model User VORFÍNE
+  const mapSupabaseUserToAppUser = (sbUser: SupabaseUser): User => {
+    const fullName =
+      sbUser.user_metadata?.full_name ||
+      sbUser.user_metadata?.fullName ||
+      sbUser.email?.split("@")[0] ||
+      "Pengguna VORFÍNE";
+    const nameParts = fullName.trim().split(/\s+/);
+    const initials =
+      nameParts.length >= 2
+        ? (nameParts[0][0] + nameParts[1][0]).toUpperCase()
+        : (fullName.slice(0, 2) || "VF").toUpperCase();
 
-        let storedToken: string | null = null;
-        try {
-          storedToken = await SecureStore.getItemAsync("access_token");
-        } catch {
-          if (Platform.OS === "web" && typeof window !== "undefined") {
-            storedToken = window.localStorage.getItem("access_token");
+    return {
+      id: sbUser.id,
+      fullName: fullName,
+      email: sbUser.email || "",
+      phone:
+        sbUser.phone ||
+        sbUser.user_metadata?.phone ||
+        "+62 812-xxxx-xxxx",
+      role: "Warga Terverifikasi",
+      avatar: initials,
+      biometricsEnabled: false,
+      smartNotifications: true,
+      sensor3DActive: false,
+      encryptionStandard: "AES-256",
+      securitySessionActive: true,
+    };
+  };
+
+  // ─── 1. Initial Session & 2. Real-time Subscription ────────────────
+  useEffect(() => {
+    let isMounted = true;
+
+    // Step 1: Initial Session (ambil saat mount)
+    const initSession = async () => {
+      setLoading(true);
+      try {
+        const { data, error } = await supabase.auth.getSession();
+        if (error) {
+          console.warn("[AuthContext] getSession error:", error.message);
+        }
+
+        if (isMounted) {
+          const currentSession = data?.session ?? null;
+          setSession(currentSession);
+
+          if (currentSession?.user) {
+            setSupabaseUser(currentSession.user);
+            const appUser = mapSupabaseUserToAppUser(currentSession.user);
+            setUser(appUser);
+            setIsAuthenticated(true);
+            setAccessToken(currentSession.access_token);
+            try {
+              await SecureStore.setItemAsync("access_token", currentSession.access_token);
+            } catch {}
+          } else {
+            // Fallback: cek session lokal jika belum ada session Supabase
+            const localSession = await loadSecureJSON<{
+              user: User;
+              rememberMe: boolean;
+              token?: string;
+            } | null>(SECURE_KEYS.SESSION_TOKEN, null);
+
+            if (
+              localSession &&
+              localSession.user &&
+              localSession.user.id !== "usr_demo_03" &&
+              localSession.user.email?.toLowerCase() !== "demo@vorfine.com"
+            ) {
+              setSupabaseUser(null);
+              setUser(localSession.user);
+              setIsAuthenticated(true);
+              setRememberMe(localSession.rememberMe ?? true);
+              setAccessToken(localSession.token || "vf_local_active");
+            } else {
+              setSupabaseUser(null);
+              setUser(null);
+              setAccessToken(null);
+              setIsAuthenticated(false);
+              await deleteSecure(SECURE_KEYS.SESSION_TOKEN);
+            }
           }
         }
-
-        const sessionData = await loadSecureJSON<{
-          user: User;
-          rememberMe: boolean;
-          token?: string;
-        } | null>(SECURE_KEYS.SESSION_TOKEN, null);
-
-        if (
-          sessionData &&
-          sessionData.user &&
-          sessionData.user.id !== "usr_demo_03" &&
-          sessionData.user.email?.toLowerCase() !== "demo@vorfine.com"
-        ) {
-          setUser(sessionData.user);
-          setIsAuthenticated(true);
-          setRememberMe(sessionData.rememberMe ?? true);
-          setAccessToken(sessionData.token || storedToken || "vf_local_active");
-        } else {
-          // Jika belum ada akun atau akun demo lama, reset ke bersih (halaman login)
-          setUser(null);
-          setAccessToken(null);
-          setIsAuthenticated(false);
-          await deleteSecure(SECURE_KEYS.SESSION_TOKEN);
-        }
       } catch (err) {
-        console.warn("Failed to load auth session from local storage:", err);
-        setUser(null);
-        setAccessToken(null);
-        setIsAuthenticated(false);
+        console.warn("[AuthContext] Failed to initialize session:", err);
+        if (isMounted) {
+          setSession(null);
+          setSupabaseUser(null);
+          setUser(null);
+          setIsAuthenticated(false);
+        }
       } finally {
-        setIsLoading(false);
+        if (isMounted) {
+          setLoading(false);
+        }
       }
-    })();
+    };
+
+    initSession();
+
+    // Step 2: Real-time Subscription (onAuthStateChange)
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(async (_event, currentSession) => {
+      if (!isMounted) return;
+
+      setSession(currentSession);
+      if (currentSession?.user) {
+        setSupabaseUser(currentSession.user);
+        const appUser = mapSupabaseUserToAppUser(currentSession.user);
+        setUser(appUser);
+        setIsAuthenticated(true);
+        setAccessToken(currentSession.access_token);
+        try {
+          await SecureStore.setItemAsync("access_token", currentSession.access_token);
+        } catch {}
+      } else {
+        setSupabaseUser(null);
+        setUser(null);
+        setIsAuthenticated(false);
+        setAccessToken(null);
+        try {
+          await deleteSecure(SECURE_KEYS.SESSION_TOKEN);
+          await SecureStore.deleteItemAsync("access_token");
+        } catch {}
+      }
+    });
+
+    // Cleanup subscription saat unmount
+    return () => {
+      isMounted = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
-  // ─── Login Lokal (Cepat, 100% Offline tanpa server) ───────────────
+  // ─── Login Supabase Auth (signInWithPassword) ─────────────────────
   const login = async (
     emailOrUsername: string,
     password: string,
     remMe: boolean = true,
   ): Promise<{ success: boolean; message?: string }> => {
     try {
-      const trimmedInput = emailOrUsername.trim().toLowerCase();
-      if (!trimmedInput || !password.trim()) {
+      // 1. Sanitasi Input: Bersihkan input email menggunakan .trim()
+      const cleanEmail = emailOrUsername.trim();
+      if (!cleanEmail || !password.trim()) {
         return {
           success: false,
-          message: "Email atau username dan kata sandi wajib diisi.",
+          message: "Email dan kata sandi wajib diisi.",
         };
       }
 
-      const users = await getRegisteredUsers();
-      const matched = users.find(
-        (u) =>
-          u.email.toLowerCase() === trimmedInput ||
-          u.user.fullName.toLowerCase() === trimmedInput,
-      );
+      // 2. Sign In: Panggil supabase.auth.signInWithPassword
+      const { data: authData, error: authError } =
+        await supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password: password,
+        });
 
-      if (!matched) {
+      if (authError) {
+        console.warn("[Auth] Supabase signIn error:", authError.message);
         return {
           success: false,
           message:
-            "Akun belum terdaftar. Silakan klik 'Daftar Akun' terlebih dahulu.",
+            authError.message === "Invalid login credentials"
+              ? "Email atau kata sandi salah. Silakan periksa kembali."
+              : authError.message || "Gagal masuk. Periksa kembali akun Anda.",
         };
       }
 
-      if (matched.password !== password) {
+      const sbUser = authData.user;
+      if (!sbUser) {
         return {
           success: false,
-          message: "Kata sandi yang Anda masukkan salah.",
+          message: "Gagal memverifikasi pengguna dari Supabase.",
         };
       }
 
-      const localToken = `vf_local_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-      setAccessToken(localToken);
+      const fullName =
+        sbUser.user_metadata?.full_name ||
+        sbUser.user_metadata?.fullName ||
+        sbUser.email?.split("@")[0] ||
+        "Pengguna VORFÍNE";
+      const nameParts = fullName.trim().split(/\s+/);
+      const initials =
+        nameParts.length >= 2
+          ? (nameParts[0][0] + nameParts[1][0]).toUpperCase()
+          : (fullName.slice(0, 2) || "VF").toUpperCase();
+
+      const authenticatedUser: User = {
+        id: sbUser.id,
+        fullName: fullName,
+        email: sbUser.email || cleanEmail,
+        phone:
+          sbUser.phone ||
+          sbUser.user_metadata?.phone ||
+          "+62 812-xxxx-xxxx",
+        role: "Warga Terverifikasi",
+        avatar: initials,
+        biometricsEnabled: false,
+        smartNotifications: true,
+        sensor3DActive: false,
+        encryptionStandard: "AES-256",
+        securitySessionActive: true,
+      };
+
+      const token = authData.session?.access_token || `sb_session_${Date.now()}`;
+      setAccessToken(token);
 
       try {
-        await SecureStore.setItemAsync("access_token", localToken);
+        await SecureStore.setItemAsync("access_token", token);
       } catch {
         if (Platform.OS === "web" && typeof window !== "undefined") {
-          window.localStorage.setItem("access_token", localToken);
+          window.localStorage.setItem("access_token", token);
         }
       }
 
-      setUser(matched.user);
+      setUser(authenticatedUser);
       setIsAuthenticated(true);
       setRememberMe(remMe);
-      await saveSession(matched.user, remMe, localToken);
+      await saveSession(authenticatedUser, remMe, token);
 
       return { success: true };
     } catch (err: any) {
-      console.warn("Login error:", err);
+      console.warn("Login exception:", err);
       return {
         success: false,
-        message: err?.message || "Terjadi kesalahan saat masuk.",
+        message:
+          err?.message ||
+          "Terjadi kesalahan koneksi saat masuk. Silakan coba lagi.",
       };
     }
   };
 
-  // ─── Register Lokal (Tersimpan aman di device masing-masing) ──────
+  // ─── Register Supabase Auth (signUp) ──────────────────────────────
   const register = async (data: {
     fullName: string;
     email: string;
@@ -221,11 +345,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     smartNotifications?: boolean;
   }): Promise<{ success: boolean; message?: string }> => {
     try {
-      if (
-        !data.fullName.trim() ||
-        !data.email.trim() ||
-        !data.password.trim()
-      ) {
+      // 1. Sanitasi Input: Bersihkan input email dan data teks menggunakan .trim()
+      const cleanEmail = data.email.trim();
+      const cleanFullName = data.fullName.trim();
+      const cleanPhone = data.phone?.trim() || "";
+
+      if (!cleanFullName || !cleanEmail || !data.password.trim()) {
         return {
           success: false,
           message: "Lengkapi semua data pendaftaran dengan benar.",
@@ -233,7 +358,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       }
 
       const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-      if (!emailRegex.test(data.email.trim())) {
+      if (!emailRegex.test(cleanEmail)) {
         return {
           success: false,
           message: "Format email tidak valid. Gunakan format: nama@domain.com",
@@ -247,29 +372,42 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         };
       }
 
-      const users = await getRegisteredUsers();
-      const cleanEmail = data.email.trim().toLowerCase();
-      const existing = users.find((u) => u.email.toLowerCase() === cleanEmail);
-      if (existing) {
+      // 2. Sign Up: Panggil supabase.auth.signUp
+      const { data: authData, error: authError } = await supabase.auth.signUp({
+        email: cleanEmail,
+        password: data.password,
+        options: {
+          data: {
+            full_name: cleanFullName,
+            fullName: cleanFullName,
+            phone: cleanPhone,
+            smart_notifications: data.smartNotifications ?? true,
+          },
+        },
+      });
+
+      if (authError) {
+        console.warn("[Auth] Supabase signUp error:", authError.message);
         return {
           success: false,
-          message:
-            "Email sudah terdaftar. Silakan masuk menggunakan akun Anda.",
+          message: authError.message || "Gagal melakukan pendaftaran akun.",
         };
       }
 
-      const nameParts = data.fullName.trim().split(/\s+/);
+      const sbUser = authData.user;
+      const newId = sbUser ? sbUser.id : `usr_${Date.now()}`;
+
+      const nameParts = cleanFullName.split(/\s+/);
       const initials =
         nameParts.length >= 2
           ? (nameParts[0][0] + nameParts[1][0]).toUpperCase()
-          : (data.fullName.slice(0, 2) || "VF").toUpperCase();
+          : (cleanFullName.slice(0, 2) || "VF").toUpperCase();
 
-      const newId = `usr_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
       const newUser: User = {
         id: newId,
-        fullName: data.fullName.trim(),
+        fullName: cleanFullName,
         email: cleanEmail,
-        phone: data.phone?.trim() || "+62 812-xxxx-xxxx",
+        phone: cleanPhone || "+62 812-xxxx-xxxx",
         role: "Warga Terverifikasi",
         avatar: initials,
         biometricsEnabled: false,
@@ -279,32 +417,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         securitySessionActive: true,
       };
 
-      const updatedList: RegisteredUser[] = [
-        ...users,
-        {
-          email: cleanEmail,
-          password: data.password,
-          user: newUser,
-        },
-      ];
-      await saveRegisteredUsers(updatedList);
-      setHasRegisteredUsers(true);
-
-      const localToken = `vf_local_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
-      setAccessToken(localToken);
+      const token = authData.session?.access_token || `sb_session_${Date.now()}`;
+      setAccessToken(token);
 
       try {
-        await SecureStore.setItemAsync("access_token", localToken);
+        await SecureStore.setItemAsync("access_token", token);
       } catch {
         if (Platform.OS === "web" && typeof window !== "undefined") {
-          window.localStorage.setItem("access_token", localToken);
+          window.localStorage.setItem("access_token", token);
         }
       }
 
+      // Simpan session pengguna
       setUser(newUser);
       setIsAuthenticated(true);
       setRememberMe(true);
-      await saveSession(newUser, true, localToken);
+      await saveSession(newUser, true, token);
 
       return { success: true };
     } catch (err: any) {
@@ -385,8 +513,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   };
 
-  // ─── Logout ───────────────────────────────────────────────────────
-  const logout = async () => {
+  // ─── Sign Out Supabase Auth (signOut & logout) ────────────────────
+  const signOut = async () => {
+    try {
+      await supabase.auth.signOut();
+    } catch (err) {
+      console.warn("Supabase signOut error:", err);
+    }
+
     try {
       await SecureStore.deleteItemAsync("access_token");
     } catch (err) {
@@ -394,16 +528,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         window.localStorage.removeItem("access_token");
       }
     }
+
+    setSession(null);
+    setSupabaseUser(null);
     setUser(null);
     setAccessToken(null);
     setRememberMe(false);
     setIsAuthenticated(false);
+
     try {
       await deleteSecure(SECURE_KEYS.SESSION_TOKEN);
     } catch (err) {
       console.warn("Failed to delete session on logout:", err);
     }
   };
+
+  const logout = signOut;
 
   // ─── Update Profile ───────────────────────────────────────────────
   const updateProfile = async (updated: Partial<User>) => {
@@ -445,14 +585,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     <AuthContext.Provider
       value={{
         user,
+        supabaseUser,
+        session,
+        loading,
+        isLoading: loading,
         isAuthenticated,
-        isLoading,
         rememberMe,
         hasRegisteredUsers,
         accessToken,
+        signOut,
+        logout,
         login,
         register,
-        logout,
         updateProfile,
         verifyBiometric,
         toggleBiometrics,

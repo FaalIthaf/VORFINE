@@ -1,4 +1,3 @@
-import "@/utils/sensorPolyfill";
 import { BottomNavBar } from "@/components/BottomNavBar";
 import { Header } from "@/components/Header";
 import { BorderRadius, Colors, Spacing } from "@/constants/theme";
@@ -6,11 +5,16 @@ import { useApp } from "@/context/AppContext";
 import { useAuth } from "@/features/auth";
 import { ProfileModal } from "@/features/profile";
 import { ScheduleSection } from "@/features/schedule/components/ScheduleSection";
+import { SensorModal, SensorScreen } from "@/features/sensor";
 import { TransactionItemCard } from "@/features/transaction";
+import { TransactionDTO } from "@/models";
+import { apiService } from "@/services";
 import { TabType } from "@/types";
 import { parseAmountToNumber, parseTransactionDate } from "@/utils/dateUtils";
+import "@/utils/sensorPolyfill";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
+import { Accelerometer } from "expo-sensors";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -31,10 +35,6 @@ import {
 import { BalanceCard } from "../components/BalanceCard";
 import { FinanceSummary } from "../components/FinanceSummary";
 import { InfoScreen } from "./InfoScreen";
-import { SensorModal, SensorScreen } from "@/features/sensor";
-import { apiService } from "@/services";
-import { TransactionDTO } from "@/models";
-import { Accelerometer } from "expo-sensors";
 
 export const HomeScreen: React.FC = () => {
   const router = useRouter();
@@ -57,7 +57,8 @@ export const HomeScreen: React.FC = () => {
     setActiveTab,
   } = useApp();
 
-  const [isSensorModalVisible, setIsSensorModalVisible] = useState<boolean>(false);
+  const [isSensorModalVisible, setIsSensorModalVisible] =
+    useState<boolean>(false);
   const [isProfileModalVisible, setIsProfileModalVisible] =
     useState<boolean>(false);
   const [isPeriodModalVisible, setIsPeriodModalVisible] =
@@ -156,32 +157,40 @@ export const HomeScreen: React.FC = () => {
   };
 
   // ============================================================================
-  // 🌟 [KRITERIA 2 & 3]: Penggunaan Custom Async Function, .then(), .resolve(), .reject()
-  // Data dimuat secara asinkron di balik layar tanpa tombol pengujian di UI
+  // 🌟 Modul 4 Step 5: Read Data (SELECT) Transaksi dari Supabase milik user.id
+  // Data dimuat secara asinkron dengan loading state dan penanganan error
   // ============================================================================
   const loadApiData = useCallback(() => {
     setLoading(true);
     setErrorMessage(null);
     setIsOffline(false);
 
-    // Memanggil custom async function fetchWithCustomPromise (yang membungkus new Promise dengan resolve & reject)
-    // dan menangani hasilnya menggunakan method chaining .then(), .catch(), dan .finally()
-    apiService
-      .fetchWithCustomPromise()
+    // Ambil data transaksi dari Supabase milik pengguna aktif (user.id)
+    const loadPromise = user?.id
+      ? apiService.fetchSupabaseTransactions(user.id)
+      : apiService.fetchWithCustomPromise();
+
+    loadPromise
       .then((data: TransactionDTO[]) => {
-        // [KRITERIA 3]: .then() menangani pemenuhan Promise (resolve)
         setApiTransactions(data);
         setErrorMessage(null);
       })
       .catch((err: Error) => {
-        // [KRITERIA 3]: .catch() menangani penolakan Promise (reject)
-        setApiTransactions([]);
-        setErrorMessage(err.message || "Gagal memuat data transaksi.");
+        // Fallback aman jika tabel Supabase belum dimigrasi di console
+        apiService
+          .fetchWithCustomPromise()
+          .then((fallbackData) => {
+            setApiTransactions(fallbackData);
+          })
+          .catch(() => {
+            setApiTransactions([]);
+            setErrorMessage(err.message || "Gagal memuat data transaksi.");
+          });
       })
       .finally(() => {
         setLoading(false);
       });
-  }, []);
+  }, [user?.id]);
 
   // Panggil loadApiData saat komponen pertama kali dimuat
   useEffect(() => {
@@ -198,7 +207,7 @@ export const HomeScreen: React.FC = () => {
       const handleOffline = () => {
         setIsOffline(true);
         setErrorMessage(
-          "Tidak ada koneksi internet. Periksa koneksi Anda dan coba lagi."
+          "Tidak ada koneksi internet. Periksa koneksi Anda dan coba lagi.",
         );
         setApiTransactions([]);
       };
@@ -333,7 +342,12 @@ export const HomeScreen: React.FC = () => {
 
   return (
     <View style={styles.rootContainer}>
-      <StatusBar {...({ barStyle: "light-content", backgroundColor: Colors.primary } as any)} />
+      <StatusBar
+        {...({
+          barStyle: "light-content",
+          backgroundColor: Colors.primary,
+        } as any)}
+      />
 
       {/* Header Section */}
       <Header
@@ -378,6 +392,12 @@ export const HomeScreen: React.FC = () => {
             />
           }
         >
+          {/*
+          <Button
+            title="Buka Data Users"
+            onPress={() => router.push("/users")}
+          />*/}
+
           {/* Card 1: Total Saldo */}
           <BalanceCard
             title="Total Saldo"
@@ -405,141 +425,145 @@ export const HomeScreen: React.FC = () => {
             onPressExpense={() => router.push("/expense" as any)}
           />
 
-            {/* Riwayat Transaksi Terkini Section */}
-            <View style={styles.recentTransactionsSection}>
-              <View style={styles.sectionHeaderRow}>
-                <View style={styles.sectionTitleWithBadge}>
-                  <Text style={styles.sectionTitle}>Riwayat Transaksi</Text>
-                  <View style={styles.transCountBadge}>
-                    <Text style={styles.transCountText}>
-                      {displayTransactions.length}
-                    </Text>
-                  </View>
+          {/* Riwayat Transaksi Terkini Section */}
+          <View style={styles.recentTransactionsSection}>
+            <View style={styles.sectionHeaderRow}>
+              <View style={styles.sectionTitleWithBadge}>
+                <Text style={styles.sectionTitle}>Riwayat Transaksi</Text>
+                <View style={styles.transCountBadge}>
+                  <Text style={styles.transCountText}>
+                    {displayTransactions.length}
+                  </Text>
                 </View>
-                <Pressable
-                  onPress={() => {
-                    Alert.alert(
-                      "Pilih Mutasi Transaksi",
-                      "Buka rincian riwayat transaksi:",
-                      [
-                        {
-                          text: "Pemasukkan",
-                          onPress: () => router.push("/income" as any),
-                        },
-                        {
-                          text: "Pengeluaran",
-                          onPress: () => router.push("/expense" as any),
-                        },
-                        {
-                          text: "Catat Transaksi",
-                          onPress: () => router.push("/finance" as any),
-                        },
-                        { text: "Batal", style: "cancel" },
-                      ]
-                    );
-                  }}
-                  hitSlop={8}
-                ></Pressable>
               </View>
-
-              {/* 1. Indikator Loading: Saat proses fetch sedang berjalan (loading === true) */}
-              {loading && displayTransactions.length === 0 ? (
-                <View style={styles.loadingCard}>
-                  <ActivityIndicator size="small" color={Colors.primary} />
-                  <Text style={styles.loadingText}>
-                    Memuat data... Mohon tunggu sebentar
-                  </Text>
-                  <Text style={styles.loadingSubtext}>
-                    Sedang mengambil data transaksi dari server VORFÍNE
-                  </Text>
-                </View>
-              ) : error !== null ? (
-                /* 2. Pesan Error / Offline & Tombol Retry: Jika terjadi kegagalan (Task 2 & 3) */
-                <View
-                  style={[
-                    styles.errorTransCard,
-                    isOffline && styles.offlineTransCard,
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.errorIconCircle,
-                      isOffline && styles.offlineIconCircle,
-                    ]}
-                  >
-                    <Ionicons
-                      name={isOffline ? "cloud-offline-outline" : "alert-circle-outline"}
-                      size={24}
-                      color={isOffline ? "#D97706" : "#DC2626"}
-                    />
-                  </View>
-                  <Text
-                    style={[
-                      styles.errorTitleText,
-                      isOffline && styles.offlineTitleText,
-                    ]}
-                  >
-                    {isOffline ? "Tidak Ada Koneksi Internet" : "Gagal Memuat Data"}
-                  </Text>
-                  <Text style={styles.errorMessageText}>
-                    {isOffline
-                      ? "Tidak ada koneksi internet. Periksa koneksi Anda dan coba lagi."
-                      : error.includes("HTTP")
-                        ? `Terjadi kesalahan respon server (${error}). Periksa koneksi backend atau coba kembali.`
-                        : error}
-                  </Text>
-                  {/* 3. Fungsi Retry: Tombol Coba Lagi memicu kembali pemanggil API */}
-                  <Pressable
-                    style={({ pressed }) => [
-                      styles.retryButton,
-                      isOffline && styles.offlineRetryButton,
-                      pressed && { opacity: 0.8, transform: [{ scale: 0.98 }] },
-                    ]}
-                    onPress={loadApiData}
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      isOffline
-                        ? "Coba Lagi menghubungkan ke internet"
-                        : "Coba Lagi memuat data transaksi"
-                    }
-                  >
-                    <Ionicons name="reload-outline" size={15} color="#FFFFFF" />
-                    <Text style={styles.retryButtonText}>Coba Lagi</Text>
-                  </Pressable>
-                </View>
-              ) : displayTransactions.length > 0 ? (
-                /* 4. Tampilan Data Sukses: List Transaksi Terbaru DTO */
-                displayTransactions
-                  .slice(0, 3)
-                  .map((item, index) => (
-                    <TransactionItemCard
-                      key={`${item.id}-${index}`}
-                      title={item.title}
-                      note={item.note}
-                      date={item.date}
-                      amount={item.amount}
-                      balance={item.balance}
-                      type={item.type}
-                      onPress={() => {
-                        if (item.type === "income") {
-                          router.push("/income" as any);
-                        } else {
-                          router.push("/expense" as any);
-                        }
-                      }}
-                    />
-                  ))
-              ) : (
-                /* 5. Tampilan Kosong (tidak ada catatan transaksi) */
-                <View style={styles.emptyTransCard}>
-                  <Text style={styles.emptyTransText}>
-                    Belum ada catatan transaksi. Catat melalui menu Keuangan.
-                  </Text>
-                </View>
-              )}
+              <Pressable
+                onPress={() => {
+                  Alert.alert(
+                    "Pilih Mutasi Transaksi",
+                    "Buka rincian riwayat transaksi:",
+                    [
+                      {
+                        text: "Pemasukkan",
+                        onPress: () => router.push("/income" as any),
+                      },
+                      {
+                        text: "Pengeluaran",
+                        onPress: () => router.push("/expense" as any),
+                      },
+                      {
+                        text: "Catat Transaksi",
+                        onPress: () => router.push("/finance" as any),
+                      },
+                      { text: "Batal", style: "cancel" },
+                    ],
+                  );
+                }}
+                hitSlop={8}
+              ></Pressable>
             </View>
 
-            {/* Schedule Section dengan Waktu Real-Time Sinkron */}
+            {/* 1. Indikator Loading: Saat proses fetch sedang berjalan (loading === true) */}
+            {loading && displayTransactions.length === 0 ? (
+              <View style={styles.loadingCard}>
+                <ActivityIndicator size="small" color={Colors.primary} />
+                <Text style={styles.loadingText}>
+                  Memuat data... Mohon tunggu sebentar
+                </Text>
+                <Text style={styles.loadingSubtext}>
+                  Sedang mengambil data transaksi dari server VORFÍNE
+                </Text>
+              </View>
+            ) : error !== null ? (
+              /* 2. Pesan Error / Offline & Tombol Retry: Jika terjadi kegagalan (Task 2 & 3) */
+              <View
+                style={[
+                  styles.errorTransCard,
+                  isOffline && styles.offlineTransCard,
+                ]}
+              >
+                <View
+                  style={[
+                    styles.errorIconCircle,
+                    isOffline && styles.offlineIconCircle,
+                  ]}
+                >
+                  <Ionicons
+                    name={
+                      isOffline
+                        ? "cloud-offline-outline"
+                        : "alert-circle-outline"
+                    }
+                    size={24}
+                    color={isOffline ? "#D97706" : "#DC2626"}
+                  />
+                </View>
+                <Text
+                  style={[
+                    styles.errorTitleText,
+                    isOffline && styles.offlineTitleText,
+                  ]}
+                >
+                  {isOffline
+                    ? "Tidak Ada Koneksi Internet"
+                    : "Gagal Memuat Data"}
+                </Text>
+                <Text style={styles.errorMessageText}>
+                  {isOffline
+                    ? "Tidak ada koneksi internet. Periksa koneksi Anda dan coba lagi."
+                    : error.includes("HTTP")
+                      ? `Terjadi kesalahan respon server (${error}). Periksa koneksi backend atau coba kembali.`
+                      : error}
+                </Text>
+                {/* 3. Fungsi Retry: Tombol Coba Lagi memicu kembali pemanggil API */}
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.retryButton,
+                    isOffline && styles.offlineRetryButton,
+                    pressed && { opacity: 0.8, transform: [{ scale: 0.98 }] },
+                  ]}
+                  onPress={loadApiData}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    isOffline
+                      ? "Coba Lagi menghubungkan ke internet"
+                      : "Coba Lagi memuat data transaksi"
+                  }
+                >
+                  <Ionicons name="reload-outline" size={15} color="#FFFFFF" />
+                  <Text style={styles.retryButtonText}>Coba Lagi</Text>
+                </Pressable>
+              </View>
+            ) : displayTransactions.length > 0 ? (
+              /* 4. Tampilan Data Sukses: List Transaksi Terbaru DTO */
+              displayTransactions.slice(0, 3).map((item, index) => (
+                <TransactionItemCard
+                  key={`${item.id}-${index}`}
+                  title={item.title}
+                  note={item.note}
+                  date={item.date}
+                  amount={item.amount}
+                  balance={item.balance}
+                  type={item.type}
+                  onPress={() => {
+                    if (item.type === "income") {
+                      router.push("/income" as any);
+                    } else {
+                      router.push("/expense" as any);
+                    }
+                  }}
+                />
+              ))
+            ) : (
+              /* 5. Tampilan Kosong (tidak ada catatan transaksi) */
+              <View style={styles.emptyTransCard}>
+                <Text style={styles.emptyTransText}>
+                  Belum ada catatan transaksi. Catat melalui menu Keuangan.
+                </Text>
+              </View>
+            )}
+          </View>
+
+          {/* Schedule Section dengan Waktu Real-Time Sinkron */}
           <ScheduleSection
             currentDateText={`${formattedSelectedDate} • ${currentTimeStr}`}
             items={filteredSchedules.slice(0, 4)}
@@ -650,7 +674,7 @@ export const HomeScreen: React.FC = () => {
         onClose={() => setIsSensorModalVisible(false)}
       />
 
-      {/* Bottom Sheet / Modal: Ganti Profil */} 
+      {/* Bottom Sheet / Modal: Ganti Profil */}
       <ProfileModal
         visible={isProfileModalVisible}
         onClose={() => setIsProfileModalVisible(false)}

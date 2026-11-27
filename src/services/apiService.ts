@@ -9,11 +9,13 @@ import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import {
   ActivityDTO,
+  CreateActivityDTO,
+  CreateTransactionDTO,
   LoginResponseDTO,
   ProgramDTO,
   TransactionDTO,
-  ExternalDemoDTO,
 } from "../models";
+import { supabase } from "./supabase";
 
 // ============================================================================
 // 🌟 ENDPOINTS DUMMYJSON KUSTOM (MODUL 3)
@@ -70,7 +72,7 @@ async function parseJsonResponse(response: Response): Promise<any> {
       throw new Error(`HTTP ${response.status}`);
     }
     throw new Error(
-      "Respons dari server bukan format JSON yang valid. Pastikan server backend dan tunnel aktif."
+      "Respons dari server bukan format JSON yang valid. Pastikan server backend dan tunnel aktif.",
     );
   }
 
@@ -92,7 +94,10 @@ async function parseJsonResponse(response: Response): Promise<any> {
  * Memeriksa status koneksi internet perangkat secara proaktif
  */
 export async function checkConnection(): Promise<boolean> {
-  if (typeof navigator !== "undefined" && typeof navigator.onLine === "boolean") {
+  if (
+    typeof navigator !== "undefined" &&
+    typeof navigator.onLine === "boolean"
+  ) {
     return navigator.onLine;
   }
   return true;
@@ -102,16 +107,23 @@ export async function checkConnection(): Promise<boolean> {
  * Mendeteksi apakah error yang ditangkap merupakan kegagalan jaringan atau kondisi offline
  */
 export function isNetworkError(error: any): boolean {
-  if (typeof navigator !== "undefined" && typeof navigator.onLine === "boolean" && !navigator.onLine) {
+  if (
+    typeof navigator !== "undefined" &&
+    typeof navigator.onLine === "boolean" &&
+    !navigator.onLine
+  ) {
     return true;
   }
   if (!error) return false;
 
-  const msg = (error.message || (typeof error === "string" ? error : "")).toLowerCase();
+  const msg = (
+    error.message || (typeof error === "string" ? error : "")
+  ).toLowerCase();
   const name = (error.name || "").toLowerCase();
 
   return (
-    (name === "typeerror" && (msg.includes("fetch") || msg.includes("network"))) ||
+    (name === "typeerror" &&
+      (msg.includes("fetch") || msg.includes("network"))) ||
     msg.includes("failed to fetch") ||
     msg.includes("network request failed") ||
     msg.includes("networkerror") ||
@@ -142,7 +154,7 @@ export async function fetchCustomDummyGet<T = any>(): Promise<T> {
       method: "GET",
       headers: {
         "Content-Type": "application/json",
-        "Accept": "application/json",
+        Accept: "application/json",
       },
     });
 
@@ -152,7 +164,10 @@ export async function fetchCustomDummyGet<T = any>(): Promise<T> {
 
     return await response.json();
   } catch (err: any) {
-    console.error("[apiService] Error saat memanggil fetchCustomDummyGet:", err);
+    console.error(
+      "[apiService] Error saat memanggil fetchCustomDummyGet:",
+      err,
+    );
     throw err;
   }
 }
@@ -167,7 +182,7 @@ export async function postCustomDummyData<T = any>(payload: any): Promise<T> {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Accept": "application/json",
+        Accept: "application/json",
       },
       body: JSON.stringify(payload),
     });
@@ -180,10 +195,16 @@ export async function postCustomDummyData<T = any>(payload: any): Promise<T> {
     try {
       return JSON.parse(text);
     } catch {
-      return { success: true, message: "Data berhasil dikirim ke endpoint DummyJSON POST" } as any;
+      return {
+        success: true,
+        message: "Data berhasil dikirim ke endpoint DummyJSON POST",
+      } as any;
     }
   } catch (err: any) {
-    console.error("[apiService] Error saat memanggil postCustomDummyData:", err);
+    console.error(
+      "[apiService] Error saat memanggil postCustomDummyData:",
+      err,
+    );
     throw err;
   }
 }
@@ -197,9 +218,12 @@ export async function fetchUserCredentials(): Promise<Modul3UserDTO> {
   try {
     const data = await fetchCustomDummyGet<any>();
     const username =
-      data?.username || data?.user || (data?.foo ? String(data.foo) : "pengguna_vorfine");
+      data?.username ||
+      data?.user ||
+      (data?.foo ? String(data.foo) : "pengguna_vorfine");
     const email =
-      data?.email || (data?.foo ? `${data.foo}@vorfine.com` : "pengguna@vorfine.com");
+      data?.email ||
+      (data?.foo ? `${data.foo}@vorfine.com` : "pengguna@vorfine.com");
 
     return {
       id: data?.id || 1,
@@ -226,26 +250,36 @@ export async function fetchUserCredentials(): Promise<Modul3UserDTO> {
 /**
  * Mengambil data transaksi eksternal dari endpoint DummyJSON kustom
  */
-export async function fetchExternalApiTransactions(): Promise<TransactionDTO[]> {
+export async function fetchExternalApiTransactions(): Promise<
+  TransactionDTO[]
+> {
   try {
     const data = await fetchCustomDummyGet<any>();
     const items = Array.isArray(data?.items)
       ? data.items
       : Array.isArray(data)
-      ? data
-      : [data];
+        ? data
+        : [data];
 
-    return items.map((item: any, idx: number): TransactionDTO => ({
-      id: `ext-${item.id || idx + 1}`,
-      title: item.title || item.username || item.foo || `Transaksi External #${idx + 1}`,
-      amount: Number(item.amount) || 100000,
-      type: (item.type === "income" ? "income" : "expense") as "income" | "expense",
-      category: item.category || "Modul 3 API",
-      date: new Date().toISOString().split("T")[0],
-      description: `Data dari Custom DummyJSON API (GET)`,
-      status: "completed",
-      balanceAfter: 1000000,
-    }));
+    return items.map(
+      (item: any, idx: number): TransactionDTO => ({
+        id: `ext-${item.id || idx + 1}`,
+        title:
+          item.title ||
+          item.username ||
+          item.foo ||
+          `Transaksi External #${idx + 1}`,
+        amount: Number(item.amount) || 100000,
+        type: (item.type === "income" ? "income" : "expense") as
+          | "income"
+          | "expense",
+        category: item.category || "Modul 3 API",
+        date: new Date().toISOString().split("T")[0],
+        description: `Data dari Custom DummyJSON API (GET)`,
+        status: "completed",
+        balanceAfter: 1000000,
+      }),
+    );
   } catch (error) {
     console.warn("[apiService] Fallback fetchExternalApiTransactions:", error);
     return [];
@@ -256,20 +290,30 @@ export async function fetchExternalApiTransactions(): Promise<TransactionDTO[]> 
  * Custom Promise Wrapper dengan resolve() dan reject()
  */
 export function fetchWithCustomPromise(
-  endpointUrl: string = DUMMY_GET_URL
+  endpointUrl: string = DUMMY_GET_URL,
 ): Promise<TransactionDTO[]> {
   return new Promise<TransactionDTO[]>((resolve, reject) => {
-    if (!endpointUrl || typeof endpointUrl !== "string" || endpointUrl.trim() === "") {
-      return reject(new Error("[Pekan Demo - reject()]: Parameter endpointUrl tidak boleh kosong!"));
+    if (
+      !endpointUrl ||
+      typeof endpointUrl !== "string" ||
+      endpointUrl.trim() === ""
+    ) {
+      return reject(
+        new Error(
+          "[Pekan Demo - reject()]: Parameter endpointUrl tidak boleh kosong!",
+        ),
+      );
     }
 
     fetch(endpointUrl, {
-      headers: { "Accept": "application/json" }
+      headers: { Accept: "application/json" },
     })
       .then((res: Response) => {
         if (!res.ok) {
           return reject(
-            new Error(`[Pekan Demo - reject()]: Server mengembalikan status HTTP ${res.status}`)
+            new Error(
+              `[Pekan Demo - reject()]: Server mengembalikan status HTTP ${res.status}`,
+            ),
           );
         }
         return res.json();
@@ -278,28 +322,39 @@ export function fetchWithCustomPromise(
         const rawList = Array.isArray(data?.items)
           ? data.items
           : Array.isArray(data)
-          ? data
-          : [data];
+            ? data
+            : [data];
 
         const mappedObjects: TransactionDTO[] = rawList.map(
           (item: any, i: number): TransactionDTO => ({
             id: String(item.id || i + 1),
-            title: item.title || item.username || (item.foo ? `Item: ${item.foo}` : `Data Demo #${i + 1}`),
+            title:
+              item.title ||
+              item.username ||
+              (item.foo ? `Item: ${item.foo}` : `Data Demo #${i + 1}`),
             amount: 150000 * (i + 1),
             type: i % 2 === 0 ? "income" : "expense",
             category: "DummyJSON Modul 3",
             date: new Date().toISOString().split("T")[0],
-            description: "Data sukses diselesaikan melalui custom Promise resolve()",
+            description:
+              "Data sukses diselesaikan melalui custom Promise resolve()",
             status: "completed",
             balanceAfter: 2000000,
-          })
+          }),
         );
-
+        console.log(
+          "=== OUTPUT RESOLVE APISERVICE ===",
+          JSON.stringify(mappedObjects, null, 2),
+        );
         resolve(mappedObjects);
       })
+
       .catch((err: any) => {
+        console.log("=== OUTPUT REJECT APISERVICE ===", err.message);
         reject(
-          new Error(`[Pekan Demo - reject()]: Gagal mengambil data: ${err?.message || err}`)
+          new Error(
+            `[Pekan Demo - reject()]: Gagal mengambil data: ${err?.message || err}`,
+          ),
         );
       });
   });
@@ -309,17 +364,22 @@ export function fetchWithCustomPromise(
  * Demonstrasi Chaining .then(), .catch() dengan Promise.resolve() dan Promise.reject()
  */
 export function executePromiseDemoChaining(
-  simulateFailure: boolean = false
+  simulateFailure: boolean = false,
 ): Promise<TransactionDTO[]> {
   if (simulateFailure) {
     return Promise.reject(
-      new Error("[Pekan Demo - Promise.reject()]: Simulasi kegagalan paksa berhasil dieksekusi!")
+      new Error(
+        "[Pekan Demo - Promise.reject()]: Simulasi kegagalan paksa berhasil dieksekusi!",
+      ),
     );
   }
 
   return fetchWithCustomPromise(DUMMY_GET_URL)
     .then((resultList: TransactionDTO[]) => {
-      console.log("[Pekan Demo - .then()]: Data berhasil diterima dari DummyJSON:", resultList.length);
+      console.log(
+        "[Pekan Demo - .then()]: Data berhasil diterima dari DummyJSON:",
+        resultList.length,
+      );
       return Promise.resolve(resultList);
     })
     .catch((err: Error) => {
@@ -354,7 +414,7 @@ export async function getFromApi<T>(endpoint: string): Promise<T> {
       method: "GET",
       headers: {
         "Content-Type": "application/json",
-        "Accept": "application/json",
+        Accept: "application/json",
         "Bypass-Tunnel-Reminder": "true",
         "bypass-tunnel-reminder": "true",
         "ngrok-skip-browser-warning": "true",
@@ -373,17 +433,19 @@ export async function fetchPrograms(): Promise<ProgramDTO[]> {
   try {
     const data = await getFromApi<any[]>("/programs");
     const list = Array.isArray(data) ? data : [];
-    return list.map((item: any): ProgramDTO => ({
-      id: String(item.id),
-      name: item.name || "",
-      description: item.description || "",
-      category: item.category || "budget",
-      status: item.status || "active",
-      targetAmount: parseFloat(item.targetAmount) || 0,
-      currentAmount: parseFloat(item.currentAmount) || 0,
-      startDate: item.startDate || new Date().toISOString().split("T")[0],
-      progress: parseInt(item.progress) || 0,
-    }));
+    return list.map(
+      (item: any): ProgramDTO => ({
+        id: String(item.id),
+        name: item.name || "",
+        description: item.description || "",
+        category: item.category || "budget",
+        status: item.status || "active",
+        targetAmount: parseFloat(item.targetAmount) || 0,
+        currentAmount: parseFloat(item.currentAmount) || 0,
+        startDate: item.startDate || new Date().toISOString().split("T")[0],
+        progress: parseInt(item.progress) || 0,
+      }),
+    );
   } catch (error) {
     return [];
   }
@@ -393,17 +455,19 @@ export async function fetchTransactions(): Promise<TransactionDTO[]> {
   try {
     const data = await getFromApi<any[]>("/transactions");
     const list = Array.isArray(data) ? data : [];
-    return list.map((item: any): TransactionDTO => ({
-      id: String(item.id),
-      title: item.title || "",
-      amount: parseFloat(item.amount) || 0,
-      type: item.type || "expense",
-      category: item.category || "",
-      date: item.date || new Date().toISOString().split("T")[0],
-      description: item.description || "",
-      status: item.status || "completed",
-      balanceAfter: parseFloat(item.balanceAfter) || 0,
-    }));
+    return list.map(
+      (item: any): TransactionDTO => ({
+        id: String(item.id),
+        title: item.title || "",
+        amount: parseFloat(item.amount) || 0,
+        type: item.type || "expense",
+        category: item.category || "",
+        date: item.date || new Date().toISOString().split("T")[0],
+        description: item.description || "",
+        status: item.status || "completed",
+        balanceAfter: parseFloat(item.balanceAfter) || 0,
+      }),
+    );
   } catch (error) {
     return [];
   }
@@ -413,16 +477,18 @@ export async function fetchActivities(): Promise<ActivityDTO[]> {
   try {
     const data = await getFromApi<any[]>("/activities");
     const list = Array.isArray(data) ? data : [];
-    return list.map((item: any): ActivityDTO => ({
-      id: String(item.id),
-      title: item.title || "",
-      category: item.category || "Rutinitas",
-      date: item.date || new Date().toISOString().split("T")[0],
-      time: item.time || "08:00",
-      completed: Boolean(item.completed),
-      status: item.status || "pending",
-      reminderEnabled: Boolean(item.reminderEnabled),
-    }));
+    return list.map(
+      (item: any): ActivityDTO => ({
+        id: String(item.id),
+        title: item.title || "",
+        category: item.category || "Rutinitas",
+        date: item.date || new Date().toISOString().split("T")[0],
+        time: item.time || "08:00",
+        completed: Boolean(item.completed),
+        status: item.status || "pending",
+        reminderEnabled: Boolean(item.reminderEnabled),
+      }),
+    );
   } catch (error) {
     return [];
   }
@@ -438,7 +504,7 @@ export async function loginUser(
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "Accept": "application/json",
+      Accept: "application/json",
       "Bypass-Tunnel-Reminder": "true",
       "bypass-tunnel-reminder": "true",
       "ngrok-skip-browser-warning": "true",
@@ -493,7 +559,7 @@ export async function registerUser(payload: {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "Accept": "application/json",
+      Accept: "application/json",
       "Bypass-Tunnel-Reminder": "true",
       "bypass-tunnel-reminder": "true",
       "ngrok-skip-browser-warning": "true",
@@ -516,6 +582,291 @@ export async function registerUser(payload: {
   return data;
 }
 
+// ============================================================================
+// 🌟 MODUL 4 - SUPABASE CLOUD DATABASE OPERATIONS (RLS ENABLED)
+// ============================================================================
+
+/**
+ * 1. Read Data (SELECT) Transaksi dari Supabase:
+ * Mengambil transaksi milik pengguna aktif (user_id = user.id) diurutkan dari yang terbaru (created_at DESC).
+ */
+export async function fetchSupabaseTransactions(
+  userId?: string
+): Promise<TransactionDTO[]> {
+  try {
+    let query = supabase
+      .from("transactions")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (userId) {
+      query = query.eq("user_id", userId);
+    }
+
+    const { data, error } = await query;
+
+    if (error) {
+      console.warn("[apiService] Supabase SELECT transactions warning:", error.message);
+      throw new Error(error.message);
+    }
+
+    return (data || []).map((row: any): TransactionDTO => ({
+      id: String(row.id),
+      title: row.title || "Transaksi",
+      amount: typeof row.amount === "number" ? row.amount : parseFloat(row.amount) || 0,
+      type: row.type === "income" ? "income" : "expense",
+      category: row.category || "Lainnya",
+      date: row.date || new Date(row.created_at || Date.now()).toISOString().split("T")[0],
+      description: row.note || row.description || "",
+      status: "completed",
+      balanceAfter: row.balance ? parseFloat(String(row.balance).replace(/[^0-9]/g, "")) || 0 : 0,
+    }));
+  } catch (err: any) {
+    console.error("[apiService] Gagal fetchSupabaseTransactions:", err);
+    throw err;
+  }
+}
+
+/**
+ * 2. Write Data (INSERT) Transaksi ke Supabase:
+ * Menyimpan data transaksi baru dengan menyertakan user_id: user.id sesuai aturan RLS.
+ */
+export async function insertSupabaseTransaction(
+  payload: {
+    title: string;
+    amount: number;
+    type: "income" | "expense";
+    category?: string;
+    date: string;
+    note?: string;
+    balance?: string;
+  },
+  userId?: string
+): Promise<TransactionDTO> {
+  try {
+    const targetUserId =
+      userId || (await supabase.auth.getUser()).data.user?.id;
+
+    if (!targetUserId) {
+      throw new Error("Pengguna belum terautentikasi (user_id tidak ditemukan).");
+    }
+
+    const { data, error } = await supabase
+      .from("transactions")
+      .insert([
+        {
+          user_id: targetUserId,
+          title: payload.title.trim(),
+          amount: payload.amount,
+          type: payload.type,
+          category: payload.category || (payload.type === "income" ? "Pemasukan" : "Pengeluaran"),
+          date: payload.date,
+          note: payload.note || "",
+          balance: payload.balance || "",
+        },
+      ])
+      .select()
+      .single();
+
+    if (error) {
+      console.error("[apiService] Supabase INSERT transaction error:", error.message);
+      throw new Error(error.message);
+    }
+
+    return {
+      id: String(data.id),
+      title: data.title,
+      amount: Number(data.amount),
+      type: data.type,
+      category: data.category,
+      date: data.date,
+      description: data.note || "",
+      status: "completed",
+    };
+  } catch (err: any) {
+    console.error("[apiService] Gagal insertSupabaseTransaction:", err);
+    throw err;
+  }
+}
+
+/**
+ * 3. Delete Data (DELETE) Transaksi dari Supabase:
+ * Menghapus transaksi sesuai user_id pemiliknya.
+ */
+export async function deleteSupabaseTransaction(
+  transactionId: string,
+  userId?: string
+): Promise<void> {
+  try {
+    let query = supabase.from("transactions").delete().eq("id", transactionId);
+
+    if (userId) {
+      query = query.eq("user_id", userId);
+    }
+
+    const { error } = await query;
+    if (error) {
+      console.error("[apiService] Supabase DELETE transaction error:", error.message);
+      throw new Error(error.message);
+    }
+  } catch (err: any) {
+    console.error("[apiService] Gagal deleteSupabaseTransaction:", err);
+    throw err;
+  }
+}
+
+/**
+ * 4. Read Data (SELECT) Aktivitas/Jadwal dari Supabase:
+ * Mengambil jadwal milik pengguna aktif (user_id = user.id) diurutkan dari yang terbaru.
+ */
+export async function fetchSupabaseActivities(
+  userId?: string
+): Promise<ActivityDTO[]> {
+  try {
+    let query = supabase
+      .from("activities")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    if (userId) {
+      query = query.eq("user_id", userId);
+    }
+
+    const { data, error } = await query;
+    if (error) {
+      console.warn("[apiService] Supabase SELECT activities warning:", error.message);
+      throw new Error(error.message);
+    }
+
+    return (data || []).map((row: any): ActivityDTO => ({
+      id: String(row.id),
+      title: row.title || "Kegiatan",
+      category: row.category || "Rutinitas",
+      date: row.date || new Date().toISOString().split("T")[0],
+      time: row.time || "08:00",
+      completed: Boolean(row.completed),
+      status: row.completed ? "completed" : "pending",
+      reminderEnabled: Boolean(row.reminder_enabled),
+    }));
+  } catch (err: any) {
+    console.error("[apiService] Gagal fetchSupabaseActivities:", err);
+    throw err;
+  }
+}
+
+/**
+ * 5. Write Data (INSERT) Aktivitas ke Supabase:
+ * Menyimpan jadwal baru dengan menyertakan user_id: user.id sesuai aturan RLS.
+ */
+export async function insertSupabaseActivity(
+  payload: {
+    title: string;
+    category?: any;
+    date: string;
+    time: string;
+    reminderEnabled?: boolean;
+  },
+  userId?: string
+): Promise<ActivityDTO> {
+  try {
+    const targetUserId =
+      userId || (await supabase.auth.getUser()).data.user?.id;
+
+    if (!targetUserId) {
+      throw new Error("Pengguna belum terautentikasi (user_id tidak ditemukan).");
+    }
+
+    const { data, error } = await supabase
+      .from("activities")
+      .insert([
+        {
+          user_id: targetUserId,
+          title: payload.title.trim(),
+          category: payload.category || "Rutinitas",
+          date: payload.date,
+          time: payload.time || "08:00",
+          completed: false,
+          reminder_enabled: Boolean(payload.reminderEnabled),
+        },
+      ])
+      .select()
+      .single();
+
+    if (error) {
+      console.error("[apiService] Supabase INSERT activity error:", error.message);
+      throw new Error(error.message);
+    }
+
+    return {
+      id: String(data.id),
+      title: data.title,
+      category: data.category,
+      date: data.date,
+      time: data.time,
+      completed: Boolean(data.completed),
+      status: "pending",
+      reminderEnabled: Boolean(data.reminder_enabled),
+    };
+  } catch (err: any) {
+    console.error("[apiService] Gagal insertSupabaseActivity:", err);
+    throw err;
+  }
+}
+
+/**
+ * 6. Update Data (UPDATE) Status Aktivitas di Supabase:
+ */
+export async function updateSupabaseActivityStatus(
+  activityId: string,
+  completed: boolean,
+  userId?: string
+): Promise<void> {
+  try {
+    let query = supabase
+      .from("activities")
+      .update({ completed })
+      .eq("id", activityId);
+
+    if (userId) {
+      query = query.eq("user_id", userId);
+    }
+
+    const { error } = await query;
+    if (error) {
+      console.error("[apiService] Supabase UPDATE activity error:", error.message);
+      throw new Error(error.message);
+    }
+  } catch (err: any) {
+    console.error("[apiService] Gagal updateSupabaseActivityStatus:", err);
+    throw err;
+  }
+}
+
+/**
+ * 7. Delete Data (DELETE) Aktivitas dari Supabase:
+ */
+export async function deleteSupabaseActivity(
+  activityId: string,
+  userId?: string
+): Promise<void> {
+  try {
+    let query = supabase.from("activities").delete().eq("id", activityId);
+
+    if (userId) {
+      query = query.eq("user_id", userId);
+    }
+
+    const { error } = await query;
+    if (error) {
+      console.error("[apiService] Supabase DELETE activity error:", error.message);
+      throw new Error(error.message);
+    }
+  } catch (err: any) {
+    console.error("[apiService] Gagal deleteSupabaseActivity:", err);
+    throw err;
+  }
+}
+
 export const apiService = {
   DUMMY_GET_URL,
   DUMMY_POST_URL,
@@ -535,6 +886,13 @@ export const apiService = {
   removeStoredAccessToken,
   checkConnection,
   isNetworkError,
+  fetchSupabaseTransactions,
+  insertSupabaseTransaction,
+  deleteSupabaseTransaction,
+  fetchSupabaseActivities,
+  insertSupabaseActivity,
+  updateSupabaseActivityStatus,
+  deleteSupabaseActivity,
 };
 
 export default apiService;

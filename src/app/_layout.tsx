@@ -8,23 +8,29 @@ import { ActivityIndicator, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 /**
- * Auth Guard component (Task 3: Session Protection):
- * - Memastikan aplikasi mengecek keberadaan token saat pertama kali dibuka.
- * - Jika tidak ada token yang valid / tidak terautentikasi, arahkan pengguna langsung ke halaman /login.
- * - Mencegah akses ke halaman utama/dashboard tanpa token yang sah.
- * - Mengembalikan pengguna terautentikasi yang mencoba mengakses halaman login/register kembali ke dashboard.
+ * Auth Guard component (Modul 4 - Step 4: Route Protection Guards):
+ * - Melindungi rute aplikasi berdasarkan status sesi Supabase (user, loading, session).
+ * - Jika loading === true: jangan lakukan redirect.
+ * - Jika user === null dan berada di luar rute auth: arahkan ke halaman login.
+ * - Jika user !== null dan berada di rute auth/login: arahkan ke halaman utama aplikasi.
+ * - Saat logout (user menjadi null): arahkan kembali ke halaman login.
  */
 function AuthGuard({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { user, loading, isLoading } = useAuth();
   const segments = useSegments();
   const router = useRouter();
 
-  const segs = segments as any;
-  const firstSegment = (segs[0] as string | undefined) || "";
-  const authSubpage = (segs[1] as string | undefined) || "";
+  // Pastikan status loading diperiksa dari loading (atau isLoading)
+  const isAuthLoading = loading ?? isLoading;
 
-  const isAuthGroup = firstSegment === "auth" || firstSegment === "login";
-  // Subpages like "fingerprint" and "face-id" can be viewed while authenticated
+  const segs = segments as string[];
+  const firstSegment = segs[0] || "";
+  const authSubpage = segs[1] || "";
+
+  // Cek apakah saat ini berada di rute auth/login
+  const inAuthGroup = firstSegment === "auth" || firstSegment === "login";
+
+  // Rute halaman masuk / pendaftaran yang perlu diredirect jika user sudah login
   const isLoginPageOrRegister =
     firstSegment === "login" ||
     (firstSegment === "auth" &&
@@ -33,19 +39,21 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
         authSubpage === ""));
 
   useEffect(() => {
-    if (isLoading) return;
+    // 1. Guard Rule: Jika loading === true, jangan lakukan redirect
+    if (isAuthLoading) return;
 
-    if (!isAuthenticated && !isAuthGroup) {
-      // Tidak ada token / belum terautentikasi → arahkan langsung ke halaman login
+    // 2. Guard Rule: Jika user === null dan berada di luar rute auth (atau saat logout), arahkan ke halaman login
+    if (!user && !inAuthGroup) {
       router.replace("/login" as any);
-    } else if (isAuthenticated && isLoginPageOrRegister) {
-      // Pengguna yang sudah terautentikasi → arahkan ke dashboard
+    }
+    // 3. Guard Rule: Jika user !== null dan berada di rute auth/login, arahkan ke halaman utama aplikasi
+    else if (user && isLoginPageOrRegister) {
       router.replace("/" as any);
     }
-  }, [isAuthenticated, isLoading, isAuthGroup, isLoginPageOrRegister]);
+  }, [user, isAuthLoading, inAuthGroup, isLoginPageOrRegister]);
 
   // Prevent flash of protected dashboard content before auth check completes or redirect fires
-  if (isLoading || (!isAuthenticated && !isAuthGroup)) {
+  if (isAuthLoading || (!user && !inAuthGroup)) {
     return (
       <View
         style={{
@@ -65,8 +73,8 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
 
 export default function RootLayout() {
   return (
-    <SafeAreaProvider>
-      <AuthProvider>
+    <AuthProvider>
+      <SafeAreaProvider>
         <AppProvider>
           <StatusBar style="light" />
           <AuthGuard>
@@ -98,7 +106,7 @@ export default function RootLayout() {
             </Stack>
           </AuthGuard>
         </AppProvider>
-      </AuthProvider>
-    </SafeAreaProvider>
+      </SafeAreaProvider>
+    </AuthProvider>
   );
 }

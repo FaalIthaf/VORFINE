@@ -1,5 +1,10 @@
 // src/utils/storage.ts
-import AsyncStorage from "@react-native-async-storage/async-storage";
+let AsyncStorage: any = null;
+try {
+  AsyncStorage = require("@react-native-async-storage/async-storage")?.default || require("@react-native-async-storage/async-storage");
+} catch {
+  // Not installed or not available; fallback to SecureStore / memoryStore
+}
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 

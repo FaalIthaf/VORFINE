@@ -27,6 +27,15 @@ import { parseTransactionDate } from "../utils/dateUtils";
 
 import { getAccountStorageKey, loadData, saveData, STORAGE_KEYS } from "../utils/storage";
 import { useAuth } from "@/features/auth";
+import {
+  deleteSupabaseActivity,
+  deleteSupabaseTransaction,
+  fetchSupabaseActivities,
+  fetchSupabaseTransactions,
+  insertSupabaseActivity,
+  insertSupabaseTransaction,
+  updateSupabaseActivityStatus,
+} from "@/services";
 export interface AppContextType {
   // Real-time Time & Synchronization
   currentTime: Date;
@@ -311,6 +320,45 @@ useEffect(() => {
           if (filtered.length !== loadedTx["1"].length) {
             loadedTx["1"] = filtered;
             await saveData(txKey, loadedTx);
+          }
+        }
+
+        // Modul 4 Step 5: Ambil data dari tabel Supabase milik pengguna aktif (user.id)
+        if (user?.id) {
+          try {
+            const profileId = loadedSelected || "1";
+            const supabaseTx = await fetchSupabaseTransactions(user.id);
+            if (supabaseTx && supabaseTx.length > 0) {
+              loadedTx[profileId] = supabaseTx.map((t) => ({
+                id: t.id,
+                title: t.title,
+                note: t.description || "",
+                date: t.date,
+                amount: formatRupiah(t.amount),
+                balance: `Saldo: Rp ${(t.balanceAfter || 0).toLocaleString("id-ID")},00`,
+                type: t.type,
+                rawDate: t.date,
+                timestamp: new Date(t.date).getTime(),
+                numericAmount: t.amount,
+                profileId,
+              }));
+            }
+
+            const supabaseActivities = await fetchSupabaseActivities(user.id);
+            if (supabaseActivities && supabaseActivities.length > 0) {
+              loadedSched[profileId] = supabaseActivities.map((a) => ({
+                id: a.id,
+                title: a.title,
+                category: a.category as any,
+                dateKey: a.date,
+                time: a.time,
+                completed: a.completed,
+                profileId,
+                alarmEnabled: a.reminderEnabled,
+              }));
+            }
+          } catch (sbErr) {
+            console.warn("[AppContext] Supabase initial data sync notice:", sbErr);
           }
         }
 
@@ -605,6 +653,23 @@ useEffect(() => {
         return updated;
       });
 
+      // Modul 4 Step 5: Write Data (INSERT) ke Supabase Cloud Database dengan user_id
+      if (user?.id) {
+        insertSupabaseTransaction(
+          {
+            title: item.title,
+            note: item.note,
+            amount: item.amount,
+            type: item.type,
+            date: formattedDate,
+            balance: newItem.balance,
+          },
+          user.id
+        ).catch((sbErr) => {
+          console.warn("[AppContext] Supabase INSERT transaction notice:", sbErr);
+        });
+      }
+
       // Check budget alert if it was an expense
       if (item.type === "expense") {
         checkBudgetThresholds(
@@ -616,7 +681,7 @@ useEffect(() => {
         );
       }
     },
-    [financeByProfile, selectedProfileId, checkBudgetThresholds, getAccountKey],
+    [financeByProfile, selectedProfileId, checkBudgetThresholds, getAccountKey, user?.id],
   );
 
   const deleteTransaction = useCallback(
@@ -631,8 +696,15 @@ useEffect(() => {
         saveData(getAccountKey(STORAGE_KEYS.TRANSACTIONS), updated);
         return updated;
       });
+
+      // Modul 4 Step 5: Delete Data (DELETE) dari Supabase Cloud Database
+      if (user?.id) {
+        deleteSupabaseTransaction(id, user.id).catch((sbErr) => {
+          console.warn("[AppContext] Supabase DELETE transaction notice:", sbErr);
+        });
+      }
     },
-    [selectedProfileId, getAccountKey],
+    [selectedProfileId, getAccountKey, user?.id],
   );
 
   // Schedule Actions
@@ -656,6 +728,22 @@ useEffect(() => {
         saveData(getAccountKey(STORAGE_KEYS.SCHEDULES), updated);
         return updated;
       });
+
+      // Modul 4 Step 5: Write Data (INSERT) Aktivitas ke Supabase dengan user_id
+      if (user?.id) {
+        insertSupabaseActivity(
+          {
+            title: newItem.title,
+            category: newItem.category,
+            date: newItem.dateKey || selectedDateKey,
+            time: newItem.time,
+            reminderEnabled: Boolean(newItem.alarmEnabled),
+          },
+          user.id
+        ).catch((sbErr) => {
+          console.warn("[AppContext] Supabase INSERT activity notice:", sbErr);
+        });
+      }
 
       // 3. Exact One-Shot Timer if Schedule starts today in the future
       if (newItem.alarmEnabled) {
@@ -691,7 +779,7 @@ useEffect(() => {
         }
       }
     },
-    [selectedDateKey, selectedProfileId, addNotification, getAccountKey],
+    [selectedDateKey, selectedProfileId, addNotification, getAccountKey, user?.id],
   );
 
   const updateSchedule = useCallback(
@@ -723,24 +811,43 @@ useEffect(() => {
         saveData(getAccountKey(STORAGE_KEYS.SCHEDULES), updated);
         return updated;
       });
+
+      // Modul 4 Step 5: Delete Data (DELETE) Aktivitas dari Supabase
+      if (user?.id) {
+        deleteSupabaseActivity(id, user.id).catch((sbErr) => {
+          console.warn("[AppContext] Supabase DELETE activity notice:", sbErr);
+        });
+      }
     },
-    [selectedProfileId, getAccountKey],
+    [selectedProfileId, getAccountKey, user?.id],
   );
 
   const toggleCompleteSchedule = useCallback(
     (id: string) => {
+      let isCompletedNext = false;
       setSchedulesByProfile((prev) => {
         const updated = {
           ...prev,
-          [selectedProfileId]: (prev[selectedProfileId] || []).map((item) =>
-            item.id === id ? { ...item, completed: !item.completed } : item,
-          ),
+          [selectedProfileId]: (prev[selectedProfileId] || []).map((item) => {
+            if (item.id === id) {
+              isCompletedNext = !item.completed;
+              return { ...item, completed: !item.completed };
+            }
+            return item;
+          }),
         };
         saveData(getAccountKey(STORAGE_KEYS.SCHEDULES), updated);
         return updated;
       });
+
+      // Modul 4 Step 5: Update Data (UPDATE) Status Aktivitas di Supabase
+      if (user?.id) {
+        updateSupabaseActivityStatus(id, isCompletedNext, user.id).catch((sbErr) => {
+          console.warn("[AppContext] Supabase UPDATE activity notice:", sbErr);
+        });
+      }
     },
-    [selectedProfileId, getAccountKey],
+    [selectedProfileId, getAccountKey, user?.id],
   );
 
   // 3. Background Scheduler / Listener for Schedule Reminders (Ticker checking every 5 seconds)

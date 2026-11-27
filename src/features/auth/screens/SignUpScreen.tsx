@@ -121,10 +121,14 @@ export const SignUpScreen: React.FC = () => {
     setErrorMsg("");
     setIsLoading(true);
     try {
+      const cleanEmail = email.trim();
+      const cleanFullName = fullName.trim();
+      const cleanPhone = phone.trim();
+
       const res = await register({
-        fullName,
-        email,
-        phone,
+        fullName: cleanFullName,
+        email: cleanEmail,
+        phone: cleanPhone,
         password,
         smartNotifications: enableNotifications,
       });
@@ -143,8 +147,8 @@ export const SignUpScreen: React.FC = () => {
       } else {
         setErrorMsg(res.message || "Gagal membuat akun.");
       }
-    } catch (err) {
-      setErrorMsg("Terjadi kesalahan. Silakan coba lagi.");
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Terjadi kesalahan saat pendaftaran. Silakan coba lagi.");
     } finally {
       setIsLoading(false);
     }
@@ -358,6 +362,7 @@ export const SignUpScreen: React.FC = () => {
               title="Daftar Sekarang"
               onPress={handleRegister}
               loading={isLoading}
+              disabled={isLoading}
               size="lg"
               leftIcon={
                 <Ionicons

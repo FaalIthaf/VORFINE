@@ -33,8 +33,9 @@ export const SignInScreen: React.FC = () => {
   const [isForgotPasswordVisible, setIsForgotPasswordVisible] = useState(false);
 
   const handleLogin = async () => {
-    // Strict validation
-    if (!emailOrUsername.trim()) {
+    // 1. Sanitasi Input: Bersihkan input email menggunakan .trim()
+    const cleanEmail = emailOrUsername.trim();
+    if (!cleanEmail) {
       setErrorMsg("Email atau username wajib diisi.");
       return;
     }
@@ -50,14 +51,15 @@ export const SignInScreen: React.FC = () => {
     setErrorMsg("");
     setIsLoading(true);
     try {
-      const res = await login(emailOrUsername, password, rememberMe);
+      // 2. Sign In: Panggil login (yang menjalankan supabase.auth.signInWithPassword)
+      const res = await login(cleanEmail, password, rememberMe);
       if (res.success) {
         router.replace("/" as any);
       } else {
         setErrorMsg(res.message || "Gagal masuk. Periksa kembali akun Anda.");
       }
-    } catch (err) {
-      setErrorMsg("Terjadi kesalahan. Silakan coba lagi.");
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Terjadi kesalahan saat masuk. Silakan coba lagi.");
     } finally {
       setIsLoading(false);
     }
@@ -157,6 +159,7 @@ export const SignInScreen: React.FC = () => {
               title="Masuk Sekarang"
               onPress={handleLogin}
               loading={isLoading}
+              disabled={isLoading}
               size="lg"
               rightIcon={
                 <Ionicons name="arrow-forward" size={18} color={Colors.white} />
