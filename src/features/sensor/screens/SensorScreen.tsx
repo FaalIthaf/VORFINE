@@ -565,6 +565,30 @@ export const SensorScreen: React.FC<SensorScreenProps> = ({
             interaktif.
           </Text>
         </View>
+
+        {/* Tautan ke Layar Layanan Lokasi (LBS Week 10) */}
+        <Pressable
+          style={({ pressed }) => [
+            styles.locationLinkCard,
+            pressed && styles.pressedState,
+          ]}
+          onPress={() => router.push("/location" as any)}
+          accessibilityRole="button"
+          accessibilityLabel="Buka Layanan Lokasi dan Peta"
+        >
+          <View style={styles.locationIconBox}>
+            <Ionicons name="location-outline" size={22} color={Colors.primary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.locationLinkTitle}>
+              Layanan Lokasi & Peta (GPS / Geofence)
+            </Text>
+            <Text style={styles.locationLinkSub}>
+              Buka koordinat GPS, peta kamera, reverse geocoding & deteksi zona
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={Colors.textSecondary} />
+        </Pressable>
       </ScrollView>
 
       {/* Bilah Navigasi Bawah */}
@@ -928,5 +952,34 @@ const styles = StyleSheet.create({
   },
   pressedState: {
     opacity: 0.7,
+  },
+  locationLinkCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: Colors.white,
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.md,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    marginTop: Spacing.sm,
+  },
+  locationIconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "#E8F5E9",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  locationLinkTitle: {
+    fontSize: 13.5,
+    fontWeight: "700",
+    color: Colors.textPrimary,
+  },
+  locationLinkSub: {
+    fontSize: 11.5,
+    color: Colors.textSecondary,
+    marginTop: 2,
   },
 });

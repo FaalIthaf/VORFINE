@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import {
   Pressable,
@@ -50,6 +51,7 @@ export const InfoScreen: React.FC<InfoScreenProps> = ({
   onClose,
 }) => {
   // Tab internal: "Tentang Aplikasi" (about) atau "Riwayat Update" (changelog)
+  const router = useRouter();
   const [internalTab, setInternalTab] = useState<InternalTabType>("about");
 
   // Versi changelog yang sedang dipilih (default: versi terbaru)
@@ -227,6 +229,30 @@ export const InfoScreen: React.FC<InfoScreenProps> = ({
             </Pressable>
           </View>
         </View>
+
+        {/* Shortcut Fitur Lokasi & Peta (LBS Week 10) */}
+        <Pressable
+          style={({ pressed }) => [
+            styles.locationShortcutCard,
+            pressed && styles.pressedState,
+          ]}
+          onPress={() => router.push("/location" as any)}
+          accessibilityRole="button"
+          accessibilityLabel="Buka Layanan Lokasi dan Peta"
+        >
+          <View style={styles.locationIconCircle}>
+            <Ionicons name="location-outline" size={22} color={Colors.primary} />
+          </View>
+          <View style={styles.locationTextGroup}>
+            <Text style={styles.locationShortcutTitle}>
+              Layanan Lokasi & Peta (LBS)
+            </Text>
+            <Text style={styles.locationShortcutDesc}>
+              Cek koordinat GPS, peta lokasi, reverse geocoding & geofencing
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color="#64748B" />
+        </Pressable>
 
         {/* D. KONTEN TAB 1: 📌 TENTANG APLIKASI */}
         {internalTab === "about" && (
@@ -722,6 +748,44 @@ const styles = StyleSheet.create({
   },
   pressedState: {
     opacity: 0.7,
+  },
+  locationShortcutCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: Colors.white,
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.md,
+    marginBottom: Spacing.md,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 3,
+    elevation: 1,
+  },
+  locationIconCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "#E8F5E9",
+    justifyContent: "center",
+    alignItems: "center",
+    marginRight: Spacing.md,
+  },
+  locationTextGroup: {
+    flex: 1,
+    marginRight: Spacing.sm,
+  },
+  locationShortcutTitle: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#2C3E50",
+  },
+  locationShortcutDesc: {
+    fontSize: 12,
+    color: "#64748B",
+    marginTop: 2,
   },
 });
 

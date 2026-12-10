@@ -92,6 +92,7 @@ export default function RootLayout() {
               <Stack.Screen name="finance" options={{ title: "Keuangan" }} />
               <Stack.Screen name="schedule" options={{ title: "Jadwal" }} />
               <Stack.Screen name="sensor" options={{ title: "Sensor Akselerometer" }} />
+              <Stack.Screen name="location" options={{ title: "Layanan Lokasi & Peta" }} />
               <Stack.Screen name="expense" options={{ title: "Detail Pengeluaran" }} />
               <Stack.Screen name="income" options={{ title: "Detail Pemasukan" }} />
               <Stack.Screen name="notifications" options={{ title: "Notifikasi" }} />
