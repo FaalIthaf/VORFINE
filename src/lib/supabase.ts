@@ -1,13 +1,15 @@
+import { SUPABASE_ANON_KEY, SUPABASE_URL } from "@/config/env";
+import { logger } from "@/utils/logger";
 import { createClient } from "@supabase/supabase-js";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 
-// 1. Environment Variables: Ambil nilai dari process.env (tanpa hardcode)
-const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL || "";
-const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || "";
+// 1. Environment Variables: Ambil nilai dari config/env (.env EXPO_PUBLIC_*, tanpa hardcode)
+const supabaseUrl = SUPABASE_URL;
+const supabaseAnonKey = SUPABASE_ANON_KEY;
 
 if (!supabaseUrl || !supabaseAnonKey) {
-  console.warn(
+  logger.warn(
     "[Supabase] Kredensial EXPO_PUBLIC_SUPABASE_URL atau EXPO_PUBLIC_SUPABASE_ANON_KEY tidak ditemukan pada file .env"
   );
 }

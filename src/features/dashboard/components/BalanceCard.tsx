@@ -12,7 +12,7 @@ interface BalanceCardProps {
   onPressDropdown?: () => void;
 }
 
-export const BalanceCard: React.FC<BalanceCardProps> = ({
+const BalanceCardComponent: React.FC<BalanceCardProps> = ({
   title,
   amount,
   isMasked,
@@ -83,6 +83,8 @@ export const BalanceCard: React.FC<BalanceCardProps> = ({
     </View>
   );
 };
+
+export const BalanceCard = React.memo(BalanceCardComponent);
 
 const styles = StyleSheet.create({
   card: {

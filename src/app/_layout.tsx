@@ -1,6 +1,9 @@
-import "@/utils/sensorPolyfill";
+import { AppErrorBoundary } from "@/components/AppErrorBoundary";
+import { InAppNotificationBanner } from "@/components/InAppNotificationBanner";
 import { AppProvider } from "@/context/AppContext";
 import { AuthProvider, useAuth } from "@/features/auth";
+import { subscribeNotificationResponse } from "@/services/notificationService";
+import "@/utils/sensorPolyfill";
 import { Stack, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useEffect } from "react";
@@ -52,6 +55,15 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
     }
   }, [user, isAuthLoading, inAuthGroup, isLoginPageOrRegister]);
 
+  useEffect(() => {
+    const unsubscribe = subscribeNotificationResponse(() => {
+      if (user) {
+        router.push("/notifications" as any);
+      }
+    });
+    return unsubscribe;
+  }, [user, router]);
+
   // Prevent flash of protected dashboard content before auth check completes or redirect fires
   if (isAuthLoading || (!user && !inAuthGroup)) {
     return (
@@ -73,41 +85,75 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
 
 export default function RootLayout() {
   return (
-    <AuthProvider>
-      <SafeAreaProvider>
-        <AppProvider>
-          <StatusBar style="light" />
-          <AuthGuard>
-            <Stack
-              screenOptions={{
-                headerShown: false,
-                animation: "none",
-                contentStyle: { backgroundColor: "#F8F9FA" },
-              }}
-            >
-              {/* Dashboard / Beranda Utama */}
-              <Stack.Screen name="index" options={{ title: "Beranda" }} />
+    <AppErrorBoundary>
+      <AuthProvider>
+        <SafeAreaProvider>
+          <AppProvider>
+            <StatusBar style="light" />
+            <AuthGuard>
+              <Stack
+                screenOptions={{
+                  headerShown: false,
+                  animation: "none",
+                  contentStyle: { backgroundColor: "#F8F9FA" },
+                }}
+              >
+                {/* Dashboard / Beranda Utama */}
+                <Stack.Screen name="index" options={{ title: "Beranda" }} />
 
-              {/* Fitur Utama */}
-              <Stack.Screen name="finance" options={{ title: "Keuangan" }} />
-              <Stack.Screen name="schedule" options={{ title: "Jadwal" }} />
-              <Stack.Screen name="sensor" options={{ title: "Sensor Akselerometer" }} />
-              <Stack.Screen name="location" options={{ title: "Layanan Lokasi & Peta" }} />
-              <Stack.Screen name="expense" options={{ title: "Detail Pengeluaran" }} />
-              <Stack.Screen name="income" options={{ title: "Detail Pemasukan" }} />
-              <Stack.Screen name="notifications" options={{ title: "Notifikasi" }} />
-              <Stack.Screen name="info" options={{ title: "Informasi Aplikasi" }} />
+                {/* Fitur Utama */}
+                <Stack.Screen name="finance" options={{ title: "Keuangan" }} />
+                <Stack.Screen name="schedule" options={{ title: "Jadwal" }} />
+                <Stack.Screen
+                  name="sensor"
+                  options={{ title: "Sensor Akselerometer" }}
+                />
+                <Stack.Screen
+                  name="location"
+                  options={{ title: "Layanan Lokasi & Peta" }}
+                />
+                <Stack.Screen
+                  name="expense"
+                  options={{ title: "Detail Pengeluaran" }}
+                />
+                <Stack.Screen
+                  name="income"
+                  options={{ title: "Detail Pemasukan" }}
+                />
+                <Stack.Screen
+                  name="notifications"
+                  options={{ title: "Notifikasi" }}
+                />
+                <Stack.Screen
+                  name="info"
+                  options={{ title: "Informasi Aplikasi" }}
+                />
 
-              {/* Autentikasi (Task 3: Session Protection & Route Guard) */}
-              <Stack.Screen name="login" options={{ title: "Masuk Akun" }} />
-              <Stack.Screen name="auth/login" options={{ title: "Masuk Akun" }} />
-              <Stack.Screen name="auth/register" options={{ title: "Daftar Akun" }} />
-              <Stack.Screen name="auth/fingerprint" options={{ title: "Verifikasi Sidik Jari" }} />
-              <Stack.Screen name="auth/face-id" options={{ title: "Verifikasi Face ID" }} />
-            </Stack>
-          </AuthGuard>
-        </AppProvider>
-      </SafeAreaProvider>
-    </AuthProvider>
+                {/* Autentikasi (Task 3: Session Protection & Route Guard) */}
+                <Stack.Screen name="login" options={{ title: "Masuk Akun" }} />
+                <Stack.Screen
+                  name="auth/login"
+                  options={{ title: "Masuk Akun" }}
+                />
+                <Stack.Screen
+                  name="auth/register"
+                  options={{ title: "Daftar Akun" }}
+                />
+                <Stack.Screen
+                  name="auth/fingerprint"
+                  options={{ title: "Verifikasi Sidik Jari" }}
+                />
+                <Stack.Screen
+                  name="auth/face-id"
+                  options={{ title: "Verifikasi Face ID" }}
+                />
+                <Stack.Screen name="demo" options={{ title: "Demo Camera" }} />
+              </Stack>
+              <InAppNotificationBanner />
+            </AuthGuard>
+          </AppProvider>
+        </SafeAreaProvider>
+      </AuthProvider>
+    </AppErrorBoundary>
   );
 }

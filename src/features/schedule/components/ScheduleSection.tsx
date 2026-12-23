@@ -14,7 +14,7 @@ export interface ScheduleSectionProps {
   sectionTitle?: string;
 }
 
-export const ScheduleSection: React.FC<ScheduleSectionProps> = ({
+const ScheduleSectionComponent: React.FC<ScheduleSectionProps> = ({
   currentDateText,
   items,
   onToggleComplete,
@@ -324,5 +324,7 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
 });
+
+export const ScheduleSection = React.memo(ScheduleSectionComponent);
 
 export default ScheduleSection;

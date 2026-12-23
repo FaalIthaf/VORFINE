@@ -10,15 +10,20 @@ interface HeaderProps {
   onPressProfile: () => void;
   onPressNotification: () => void;
   hasUnreadNotification?: boolean;
+  unreadCount?: number;
 }
 
-export const Header: React.FC<HeaderProps> = ({
+const HeaderComponent: React.FC<HeaderProps> = ({
   currentProfileName,
   onPressProfile,
   onPressNotification,
   hasUnreadNotification = false,
+  unreadCount,
 }) => {
   const insets = useSafeAreaInsets();
+  const numericUnread = typeof unreadCount === "number" ? unreadCount : 0;
+  const showCountBadge = numericUnread > 0;
+  const showDotBadge = !showCountBadge && hasUnreadNotification;
 
   return (
     <View
@@ -70,12 +75,22 @@ export const Header: React.FC<HeaderProps> = ({
             size={22}
             color={Colors.white}
           />
-          {hasUnreadNotification && <View style={styles.notificationDot} />}
+          {showCountBadge ? (
+            <View style={styles.notificationBadge}>
+              <Text style={styles.notificationBadgeText}>
+                {numericUnread > 99 ? "99+" : numericUnread}
+              </Text>
+            </View>
+          ) : showDotBadge ? (
+            <View style={styles.notificationDot} />
+          ) : null}
         </Pressable>
       </View>
     </View>
   );
 };
+
+export const Header = React.memo(HeaderComponent);
 
 const styles = StyleSheet.create({
   headerContainer: {
@@ -173,6 +188,26 @@ const styles = StyleSheet.create({
     backgroundColor: "#E74C3C",
     borderWidth: 1.5,
     borderColor: Colors.primary,
+  },
+  notificationBadge: {
+    position: "absolute",
+    top: 2,
+    right: 1,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: "#E74C3C",
+    borderWidth: 1.5,
+    borderColor: Colors.primary,
+    paddingHorizontal: 3,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  notificationBadgeText: {
+    color: Colors.white,
+    fontSize: 9.5,
+    fontWeight: "800",
+    lineHeight: 11,
   },
   pressedState: {
     opacity: 0.7,

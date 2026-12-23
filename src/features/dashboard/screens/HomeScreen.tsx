@@ -11,26 +11,28 @@ import { TransactionDTO } from "@/models";
 import { apiService } from "@/services";
 import { TabType } from "@/types";
 import { parseAmountToNumber, parseTransactionDate } from "@/utils/dateUtils";
+import { endPerfTimer, startPerfTimer } from "@/utils/perfMonitor";
 import "@/utils/sensorPolyfill";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { Accelerometer } from "expo-sensors";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ActivityIndicator,
-  Alert,
-  Modal,
-  Platform,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StatusBar,
-  StyleSheet,
-  Text,
-  ToastAndroid,
-  TouchableWithoutFeedback,
-  Vibration,
-  View,
+    ActivityIndicator,
+    Alert,
+    Modal,
+    Platform,
+    Pressable,
+    RefreshControl,
+    ScrollView,
+    StatusBar,
+    StyleSheet,
+    Text,
+    ToastAndroid,
+    TouchableOpacity,
+    TouchableWithoutFeedback,
+    Vibration,
+    View,
 } from "react-native";
 import { BalanceCard } from "../components/BalanceCard";
 import { FinanceSummary } from "../components/FinanceSummary";
@@ -53,6 +55,7 @@ export const HomeScreen: React.FC = () => {
     transactions,
     filteredSchedules,
     hasUnreadNotification,
+    unreadNotificationCount,
     activeTab,
     setActiveTab,
   } = useApp();
@@ -91,22 +94,35 @@ export const HomeScreen: React.FC = () => {
   const setAccelerometerData = setSensorData;
 
   const lastVibrateRef = React.useRef<number>(0);
+  const latestSensorRef = React.useRef<{ x: number; y: number; z: number }>({
+    x: 0,
+    y: 0,
+    z: 0,
+  });
 
   useEffect(() => {
+    // Hindari duplikasi listener saat tab Sensor aktif (SensorScreen memiliki listener sendiri)
+    if (activeTab === "sensor" || activeTab === "menu") return;
+
     let subscription: { remove: () => void } | null = null;
     const THRESHOLD = 1.5;
 
     try {
-      // 1. Atur interval pembaruan ke 100ms
-      Accelerometer.setUpdateInterval(100);
+      // 1. Atur interval pembaruan lebih hemat saat di Dashboard (250ms) atau 100ms saat modal aktif
+      Accelerometer.setUpdateInterval(isSensorModalVisible ? 100 : 250);
 
       // 2. Tambahkan listener untuk menangkap nilai x, y, dan z
       subscription = Accelerometer.addListener((data) => {
-        setSensorData({
-          x: data.x,
-          y: data.y,
-          z: data.z,
-        });
+        latestSensorRef.current = { x: data.x, y: data.y, z: data.z };
+
+        // Hanya update React state bila SensorModal terbuka (mencegah 10x/detik re-render HomeScreen)
+        if (isSensorModalVisible) {
+          setSensorData({
+            x: data.x,
+            y: data.y,
+            z: data.z,
+          });
+        }
 
         // 2. Hitung Magnitude: Math.sqrt(x * x + y * y + z * z)
         const { x, y, z } = data;
@@ -127,13 +143,13 @@ export const HomeScreen: React.FC = () => {
       console.warn("[HomeScreen] Accelerometer listener warning:", err);
     }
 
-    // 3. Cleanup listener saat komponen di-unmount
+    // 3. Cleanup listener saat komponen di-unmount atau modal/tab berubah
     return () => {
       if (subscription && typeof subscription.remove === "function") {
         subscription.remove();
       }
     };
-  }, []);
+  }, [activeTab, isSensorModalVisible]);
 
   // ─────────────────────────────────────────────────────────────
   // Task 1: State penampung error dan status loading (Error Handling)
@@ -161,6 +177,7 @@ export const HomeScreen: React.FC = () => {
   // Data dimuat secara asinkron dengan loading state dan penanganan error
   // ============================================================================
   const loadApiData = useCallback(() => {
+    startPerfTimer("home_api_load");
     setLoading(true);
     setErrorMessage(null);
     setIsOffline(false);
@@ -188,6 +205,7 @@ export const HomeScreen: React.FC = () => {
           });
       })
       .finally(() => {
+        endPerfTimer("home_api_load");
         setLoading(false);
       });
   }, [user?.id]);
@@ -231,9 +249,9 @@ export const HomeScreen: React.FC = () => {
     }
   };
 
-  const handleNotificationPress = () => {
+  const handleNotificationPress = useCallback(() => {
     router.push("/notifications" as any);
-  };
+  }, [router]);
 
   const onRefresh = React.useCallback(async () => {
     setRefreshing(true);
@@ -247,16 +265,19 @@ export const HomeScreen: React.FC = () => {
     }
   }, [loadApiData]);
 
-  const handleTabSelect = (tab: TabType) => {
-    setActiveTab(tab);
-    if (tab === "schedule") {
-      router.push("/schedule" as any);
-    } else if (tab === "finance") {
-      router.push("/finance" as any);
-    } else if (tab === "sensor") {
-      router.push("/sensor" as any);
-    }
-  };
+  const handleTabSelect = useCallback(
+    (tab: TabType) => {
+      setActiveTab(tab);
+      if (tab === "schedule") {
+        router.push("/schedule" as any);
+      } else if (tab === "finance") {
+        router.push("/finance" as any);
+      } else if (tab === "sensor") {
+        router.push("/sensor" as any);
+      }
+    },
+    [setActiveTab, router],
+  );
 
   // 3. Mapping data transaksi murni keuangan pribadi VORFÍNE (Hanya transaksi lokal user)
   const displayTransactions = useMemo(() => {
@@ -355,6 +376,7 @@ export const HomeScreen: React.FC = () => {
         onPressProfile={() => setIsProfileModalVisible(true)}
         onPressNotification={handleNotificationPress}
         hasUnreadNotification={hasUnreadNotification}
+        unreadCount={unreadNotificationCount}
       />
 
       {/* Dynamic Content based on Active Tab */}
@@ -367,6 +389,7 @@ export const HomeScreen: React.FC = () => {
             onPressProfile={() => setIsProfileModalVisible(true)}
             onPressNotification={handleNotificationPress}
             hasUnreadNotification={hasUnreadNotification}
+            unreadCount={unreadNotificationCount}
           />
         </View>
       ) : activeTab === "sensor" ? (
@@ -424,6 +447,14 @@ export const HomeScreen: React.FC = () => {
             onPressIncome={() => router.push("/income" as any)}
             onPressExpense={() => router.push("/expense" as any)}
           />
+
+          <TouchableOpacity
+            style={styles.cameraButton}
+            onPress={() => router.push("/demo" as any)}
+          >
+            <Ionicons name="camera-outline" size={24} color={Colors.white} />
+            <Text style={styles.cameraButtonText}>Buka Kamera</Text>
+          </TouchableOpacity>
 
           {/* Riwayat Transaksi Terkini Section */}
           <View style={styles.recentTransactionsSection}>
@@ -1007,6 +1038,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 6,
     borderRadius: BorderRadius.round,
+  },
+  cameraButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: Colors.primary,
+    borderRadius: BorderRadius.md,
+    paddingVertical: 12,
+    paddingHorizontal: Spacing.md,
+    marginBottom: Spacing.md,
+  },
+  cameraButtonText: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "700",
   },
 });
 

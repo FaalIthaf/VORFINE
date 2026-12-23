@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Modal,
   Platform,
@@ -49,53 +49,71 @@ export const ScheduleScreen: React.FC = () => {
     null,
   );
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const showFeedback = (msg: string) => {
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current) {
+        clearTimeout(feedbackTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showFeedback = useCallback((msg: string) => {
     if (Platform.OS === "android") {
       ToastAndroid.show(msg, ToastAndroid.SHORT);
     } else {
+      if (feedbackTimerRef.current) {
+        clearTimeout(feedbackTimerRef.current);
+      }
       setFeedbackMessage(msg);
-      setTimeout(() => {
+      feedbackTimerRef.current = setTimeout(() => {
         setFeedbackMessage(null);
       }, 2500);
     }
-  };
+  }, []);
 
-  const handleDelete = (id: string) => {
-    const item = filteredSchedules.find((s) => s.id === id);
-    const targetItem = item || ({ id, title: "jadwal ini" } as ScheduleItem);
-    setScheduleToDelete(targetItem);
-  };
+  const handleDelete = useCallback(
+    (id: string) => {
+      const item = filteredSchedules.find((s) => s.id === id);
+      const targetItem = item || ({ id, title: "jadwal ini" } as ScheduleItem);
+      setScheduleToDelete(targetItem);
+    },
+    [filteredSchedules],
+  );
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = useCallback(() => {
     if (scheduleToDelete) {
       deleteSchedule(scheduleToDelete.id);
       setScheduleToDelete(null);
       showFeedback("Jadwal berhasil dihapus.");
     }
-  };
+  }, [scheduleToDelete, deleteSchedule, showFeedback]);
 
-  const handleBack = () => {
+  const handleBack = useCallback(() => {
     setActiveTab("home");
     if (router.canGoBack()) {
       router.back();
     } else {
       router.replace("/" as any);
     }
-  };
+  }, [setActiveTab, router]);
 
-  const handleTabSelect = (tab: TabType) => {
-    setActiveTab(tab);
-    if (tab === "home") {
-      router.replace("/" as any);
-    } else if (tab === "finance") {
-      router.push("/finance" as any);
-    } else if (tab === "sensor") {
-      router.push("/sensor" as any);
-    } else if (tab === "menu") {
-      router.replace("/" as any);
-    }
-  };
+  const handleTabSelect = useCallback(
+    (tab: TabType) => {
+      setActiveTab(tab);
+      if (tab === "home") {
+        router.replace("/" as any);
+      } else if (tab === "finance") {
+        router.push("/finance" as any);
+      } else if (tab === "sensor") {
+        router.push("/sensor" as any);
+      } else if (tab === "menu") {
+        router.replace("/" as any);
+      }
+    },
+    [setActiveTab, router],
+  );
 
   return (
     <View style={styles.rootContainer}>

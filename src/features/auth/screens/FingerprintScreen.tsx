@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Alert,
   Animated,
@@ -34,6 +34,13 @@ export const FingerprintScreen: React.FC = () => {
 
   // Animated pulse for scanner rings
   const [pulseAnim] = useState(() => new Animated.Value(1));
+  const navTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (navTimerRef.current) clearTimeout(navTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     const pulseLoop = Animated.loop(
@@ -41,12 +48,12 @@ export const FingerprintScreen: React.FC = () => {
         Animated.timing(pulseAnim, {
           toValue: 1.15,
           duration: 1200,
-          useNativeDriver: true,
+          useNativeDriver: Platform.OS !== "web",
         }),
         Animated.timing(pulseAnim, {
           toValue: 1,
           duration: 1200,
-          useNativeDriver: true,
+          useNativeDriver: Platform.OS !== "web",
         }),
       ])
     );
@@ -68,7 +75,8 @@ export const FingerprintScreen: React.FC = () => {
       await verifyBiometric("fingerprint");
       setScanSuccess(true);
       showToast("Sidik Jari Terverifikasi!");
-      setTimeout(() => {
+      if (navTimerRef.current) clearTimeout(navTimerRef.current);
+      navTimerRef.current = setTimeout(() => {
         router.replace("/" as any);
       }, 700);
     } catch {

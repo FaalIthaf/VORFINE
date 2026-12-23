@@ -8,7 +8,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Alert, Platform, ToastAndroid } from "react-native";
+import { Platform } from "react-native";
 import {
   FinanceData,
   NotificationItem,
@@ -24,16 +24,27 @@ import {
   sortSchedulesChronologically,
 } from "../utils/scheduleUtils";
 import { parseTransactionDate } from "../utils/dateUtils";
+import { endPerfTimer, startPerfTimer } from "../utils/perfMonitor";
 
 import { getAccountStorageKey, loadData, saveData, STORAGE_KEYS } from "../utils/storage";
 import { useAuth } from "@/features/auth";
 import {
+  buildBudgetAlertContent,
+  cancelScheduledNotification,
+  computeScheduleTriggerDate,
+  configureNotifications,
   deleteSupabaseActivity,
   deleteSupabaseTransaction,
   fetchSupabaseActivities,
   fetchSupabaseTransactions,
   insertSupabaseActivity,
   insertSupabaseTransaction,
+  NOTIFICATION_CHANNELS,
+  parseReminderMinutes,
+  scheduleLocalNotification,
+  setAppBadgeCount,
+  showImmediateNotification,
+  subscribeNotificationReceived,
   updateSupabaseActivityStatus,
 } from "@/services";
 export interface AppContextType {
@@ -94,12 +105,18 @@ export interface AppContextType {
   // Notifications
   notifications: NotificationItem[];
   addNotification: (
-    item: Omit<NotificationItem, "id" | "time" | "isRead"> & { time?: string },
+    item: Omit<NotificationItem, "id" | "time" | "isRead" | "message"> & {
+      message?: string;
+      time?: string;
+    },
   ) => void;
   toggleReadNotification: (id: string) => void;
+  markNotificationRead: (id: string) => void;
+  markAllNotificationsRead: () => void;
   deleteNotification: (id: string) => void;
   clearNotifications: () => void;
   hasUnreadNotification: boolean;
+  unreadNotificationCount: number;
 
   // Navigation
   activeTab: TabType;
@@ -162,18 +179,7 @@ const createDefaultFinanceData = (monthName = "September"): FinanceData => ({
   yearlyBudget: 0,
 });
 
-const parseReminderMinutes = (reminderStr?: string): number => {
-  if (!reminderStr) return 10;
-  const match = reminderStr.match(/(\d+)/);
-  if (match) {
-    const val = parseInt(match[1], 10);
-    if (reminderStr.toLowerCase().includes("jam")) {
-      return val * 60;
-    }
-    return val;
-  }
-  return 10;
-};
+const MAX_NOTIFICATION_HISTORY = 100;
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
@@ -184,15 +190,32 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
   // Navigation State
   const [activeTab, setActiveTab] = useState<TabType>("home");
 
-// 1. Real-time Clock State (synchronizes every second across all screens)
-const [currentTime, setCurrentTime] = useState<Date>(() => new Date());
+  // 1. Real-time Clock State (update hanya saat menit/hari berubah agar tidak memicu re-render massal tiap 1 detik)
+  const [currentTime, setCurrentTime] = useState<Date>(() => new Date());
 
-useEffect(() => {
-  const timer = setInterval(() => {
-    setCurrentTime(new Date());
-  }, 1000);
-  return () => clearInterval(timer);
-}, []);
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const next = new Date();
+      setCurrentTime((prev) =>
+        prev.getMinutes() !== next.getMinutes() ||
+        prev.getHours() !== next.getHours() ||
+        prev.getDate() !== next.getDate()
+          ? next
+          : prev,
+      );
+    }, 15000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // Track pending deferred timeouts so unmount cleans up cleanly (anti memory leak)
+  const pendingTimeoutsRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  useEffect(() => {
+    const timers = pendingTimeoutsRef.current;
+    return () => {
+      timers.forEach((t) => clearTimeout(t));
+      timers.clear();
+    };
+  }, []);
 
 
   const formatPad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
@@ -245,6 +268,16 @@ useEffect(() => {
     Record<string, NotificationItem[]>
   >({});
 
+  // Persistent tracker of last notified 10% budget threshold per profile & active period
+  const [budgetAlertLevelsByProfile, setBudgetAlertLevelsByProfile] = useState<
+    Record<string, Record<string, number>>
+  >({});
+  const budgetAlertLevelsRef = useRef<Record<string, Record<string, number>>>({});
+
+  useEffect(() => {
+    budgetAlertLevelsRef.current = budgetAlertLevelsByProfile;
+  }, [budgetAlertLevelsByProfile]);
+
   // Reset store to clear all memory on logout, account switch, or new registration
   const resetStore = useCallback(() => {
     setProfiles([]);
@@ -253,6 +286,8 @@ useEffect(() => {
     setTransactionsByProfile({});
     setSchedulesByProfile({});
     setNotificationsByProfile({});
+    setBudgetAlertLevelsByProfile({});
+    budgetAlertLevelsRef.current = {};
     setSearchQuery("");
   }, []);
 
@@ -277,6 +312,7 @@ useEffect(() => {
       }
 
       try {
+        startPerfTimer("app_account_sync");
         const accountId = user.id || user.email;
         const profilesKey = getAccountStorageKey(STORAGE_KEYS.PROFILES, accountId);
         const selectedKey = getAccountStorageKey(STORAGE_KEYS.SELECTED_PROFILE, accountId);
@@ -284,6 +320,7 @@ useEffect(() => {
         const txKey = getAccountStorageKey(STORAGE_KEYS.TRANSACTIONS, accountId);
         const schedKey = getAccountStorageKey(STORAGE_KEYS.SCHEDULES, accountId);
         const notifsKey = getAccountStorageKey(STORAGE_KEYS.NOTIFICATIONS, accountId);
+        const budgetLevelsKey = getAccountStorageKey(STORAGE_KEYS.BUDGET_ALERT_LEVELS, accountId);
 
         let loadedProfiles = await loadData<Profile[]>(profilesKey, []);
         if (isCancelled) return;
@@ -304,6 +341,7 @@ useEffect(() => {
         const loadedTx = await loadData<Record<string, TransactionItem[]>>(txKey, {});
         const loadedSched = await loadData<Record<string, ScheduleItem[]>>(schedKey, {});
         const loadedNotifs = await loadData<Record<string, NotificationItem[]>>(notifsKey, {});
+        const loadedBudgetLevels = await loadData<Record<string, Record<string, number>>>(budgetLevelsKey, {});
 
         // Bersihkan data dummy 3.750.000 jika ada, mulai dari saldo 0
         if (!loadedFinance["1"] || loadedFinance["1"].totalBalance === 3750000) {
@@ -368,7 +406,11 @@ useEffect(() => {
         setTransactionsByProfile(loadedTx);
         setSchedulesByProfile(loadedSched);
         setNotificationsByProfile(loadedNotifs);
+        setBudgetAlertLevelsByProfile(loadedBudgetLevels || {});
+        budgetAlertLevelsRef.current = loadedBudgetLevels || {};
+        endPerfTimer("app_account_sync");
       } catch (err) {
+        endPerfTimer("app_account_sync");
         console.error("Gagal memuat data akun di AppContext:", err);
         if (!isCancelled) {
           resetStore();
@@ -383,9 +425,13 @@ useEffect(() => {
     };
   }, [user?.id, user?.email, resetStore]);
 
-  // Track triggered alerts to prevent duplicate notifications
-  const triggeredBudgetAlerts = useRef<Set<string>>(new Set());
+  // Track triggered schedule alerts in-memory to prevent duplicate logs within session
   const triggeredScheduleAlerts = useRef<Set<string>>(new Set());
+
+  // Configure expo-notifications handler once on mount (native only, safe on web)
+  useEffect(() => {
+    configureNotifications();
+  }, []);
 
   // Current active profile data (safe fallback when profiles is empty)
   const currentProfile: Profile = useMemo(() => {
@@ -417,159 +463,351 @@ useEffect(() => {
   const monthName = INDONESIAN_MONTHS[currentMonth];
   const formattedSelectedDate = `${dayName}, ${selectedDay} ${monthName} ${currentYear}`;
 
-  const setSelectedDay = (day: number) => {
+  const setSelectedDay = useCallback((day: number) => {
     setSelectedDayState(day);
-  };
+  }, []);
 
-  const prevMonth = () => {
-    if (currentMonth === 0) {
-      setCurrentMonth(11);
-      setCurrentYear((y) => y - 1);
-    } else {
-      setCurrentMonth((m) => m - 1);
-    }
-  };
+  const prevMonth = useCallback(() => {
+    setCurrentMonth((m) => {
+      if (m === 0) {
+        setCurrentYear((y) => y - 1);
+        return 11;
+      }
+      return m - 1;
+    });
+  }, []);
 
-  const nextMonth = () => {
-    if (currentMonth === 11) {
-      setCurrentMonth(0);
-      setCurrentYear((y) => y + 1);
-    } else {
-      setCurrentMonth((m) => m + 1);
-    }
-  };
+  const nextMonth = useCallback(() => {
+    setCurrentMonth((m) => {
+      if (m === 11) {
+        setCurrentYear((y) => y + 1);
+        return 0;
+      }
+      return m + 1;
+    });
+  }, []);
 
-  // Notification Actions
+  // Notification Actions (all persisted per account & profile)
   const addNotification = useCallback(
     (
-      item: Omit<NotificationItem, "id" | "time" | "isRead"> & {
+      item: Omit<NotificationItem, "id" | "time" | "isRead" | "message"> & {
+        message?: string;
         time?: string;
       },
     ) => {
+      const targetProfileId = item.profileId || selectedProfileId;
+      if (!targetProfileId) return;
+
       const now = new Date();
       const timeStr =
         item.time ||
         `${formatPad(now.getHours())}:${formatPad(now.getMinutes())} WIB`;
+      const resolvedBody = item.body || item.message || "";
+      const resolvedTitle =
+        item.title ||
+        (item.category === "schedule"
+          ? "Pengingat Jadwal"
+          : item.category === "budget"
+            ? "Peringatan Budget"
+            : item.category || "Notifikasi");
 
       const newItem: NotificationItem = {
         id: `notif-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-        message: item.message,
+        title: resolvedTitle,
+        body: resolvedBody,
+        message: resolvedBody,
         time: timeStr,
         isRead: false,
         category: item.category || "Pemberitahuan",
-        profileId: selectedProfileId,
-        timestamp: Date.now(),
+        profileId: targetProfileId,
+        timestamp: item.timestamp || Date.now(),
+        meta: item.meta,
       };
 
-      setNotificationsByProfile((prev) => ({
-        ...prev,
-        [selectedProfileId]: [newItem, ...(prev[selectedProfileId] || [])],
-      }));
+      setNotificationsByProfile((prev) => {
+        const nextList = [newItem, ...(prev[targetProfileId] || [])].slice(
+          0,
+          MAX_NOTIFICATION_HISTORY,
+        );
+        const updated = {
+          ...prev,
+          [targetProfileId]: nextList,
+        };
+        saveData(getAccountKey(STORAGE_KEYS.NOTIFICATIONS), updated);
+        return updated;
+      });
     },
-    [selectedProfileId],
+    [selectedProfileId, getAccountKey],
   );
 
   const toggleReadNotification = useCallback(
     (id: string) => {
       setNotificationsByProfile((prev) => {
         const list = prev[selectedProfileId] || [];
-        return {
+        const updated = {
           ...prev,
           [selectedProfileId]: list.map((item) =>
             item.id === id ? { ...item, isRead: !item.isRead } : item,
           ),
         };
+        saveData(getAccountKey(STORAGE_KEYS.NOTIFICATIONS), updated);
+        return updated;
       });
     },
-    [selectedProfileId],
+    [selectedProfileId, getAccountKey],
   );
+
+  const markNotificationRead = useCallback(
+    (id: string) => {
+      setNotificationsByProfile((prev) => {
+        const list = prev[selectedProfileId] || [];
+        const updated = {
+          ...prev,
+          [selectedProfileId]: list.map((item) =>
+            item.id === id ? { ...item, isRead: true } : item,
+          ),
+        };
+        saveData(getAccountKey(STORAGE_KEYS.NOTIFICATIONS), updated);
+        return updated;
+      });
+    },
+    [selectedProfileId, getAccountKey],
+  );
+
+  const markAllNotificationsRead = useCallback(() => {
+    setNotificationsByProfile((prev) => {
+      const list = prev[selectedProfileId] || [];
+      const updated = {
+        ...prev,
+        [selectedProfileId]: list.map((item) =>
+          item.isRead ? item : { ...item, isRead: true },
+        ),
+      };
+      saveData(getAccountKey(STORAGE_KEYS.NOTIFICATIONS), updated);
+      return updated;
+    });
+  }, [selectedProfileId, getAccountKey]);
 
   const deleteNotification = useCallback(
     (id: string) => {
       setNotificationsByProfile((prev) => {
         const list = prev[selectedProfileId] || [];
-        return {
+        const updated = {
           ...prev,
           [selectedProfileId]: list.filter((item) => item.id !== id),
         };
+        saveData(getAccountKey(STORAGE_KEYS.NOTIFICATIONS), updated);
+        return updated;
       });
     },
-    [selectedProfileId],
+    [selectedProfileId, getAccountKey],
   );
 
   const clearNotifications = useCallback(() => {
-    setNotificationsByProfile((prev) => ({
-      ...prev,
-      [selectedProfileId]: [],
-    }));
-  }, [selectedProfileId]);
+    setNotificationsByProfile((prev) => {
+      const updated = {
+        ...prev,
+        [selectedProfileId]: [],
+      };
+      saveData(getAccountKey(STORAGE_KEYS.NOTIFICATIONS), updated);
+      return updated;
+    });
+  }, [selectedProfileId, getAccountKey]);
 
-  const hasUnreadNotification = activeNotifications.some(
-    (item) => !item.isRead,
+  const unreadNotificationCount = useMemo(
+    () => activeNotifications.filter((item) => !item.isRead).length,
+    [activeNotifications],
   );
 
-  // 4. Budget Threshold 80% Automated Calculation & Alert Trigger
+  const hasUnreadNotification = unreadNotificationCount > 0;
+
+  // Keep native OS app icon badge synchronized with unread notification count
+  useEffect(() => {
+    setAppBadgeCount(unreadNotificationCount);
+  }, [unreadNotificationCount]);
+
+  // Listen to native OS notifications arriving while app is open (records schedule triggers cleanly)
+  useEffect(() => {
+    const unsubscribe = subscribeNotificationReceived((notification) => {
+      const data = notification.request?.content?.data as
+        | Record<string, any>
+        | undefined;
+      if (!data) return;
+
+      if (data.category === "schedule" && data.scheduleId) {
+        const dedupKey = `triggered-${data.scheduleId}`;
+        if (triggeredScheduleAlerts.current.has(dedupKey)) return;
+        triggeredScheduleAlerts.current.add(dedupKey);
+
+        const title =
+          notification.request?.content?.title || "Pengingat Jadwal";
+        const body = notification.request?.content?.body || "";
+
+        addNotification({
+          title,
+          body,
+          message: body,
+          category: "schedule",
+          profileId: data.profileId || selectedProfileId,
+          meta: {
+            scheduleId: data.scheduleId,
+            status: "triggered",
+            reminderTime: data.reminderTime,
+          },
+        });
+
+        setSchedulesByProfile((prev) => {
+          const pId = data.profileId || selectedProfileId;
+          const updated = {
+            ...prev,
+            [pId]: (prev[pId] || []).map((s) =>
+              s.id === data.scheduleId ? { ...s, reminderTriggered: true } : s,
+            ),
+          };
+          saveData(getAccountKey(STORAGE_KEYS.SCHEDULES), updated);
+          return updated;
+        });
+      }
+    });
+
+    return unsubscribe;
+  }, [addNotification, selectedProfileId, getAccountKey]);
+
+  // Budget Threshold Tiered Check: Setiap kenaikan kelipatan 10% (10%, 20%, ..., 100%)
+  // untuk Budget Harian, Bulanan, dan Tahunan (hanya bila limit > 0)
   const checkBudgetThresholds = useCallback(
     (
+      newDailySpent: number,
       newMonthlySpent: number,
       newYearlySpent: number,
+      dailyLimit: number,
       monthlyLimit: number,
       yearlyLimit: number,
       profileId: string,
     ) => {
-      // Monthly Budget Check (80% threshold)
-      if (monthlyLimit > 0) {
-        const monthlyPercent = Math.round((newMonthlySpent / monthlyLimit) * 100);
-        const monthlyAlertKey = `${profileId}-monthly-80-${new Date().getFullYear()}-${new Date().getMonth()}`;
+      if (!profileId) return;
 
-        if (monthlyPercent >= 80 && !triggeredBudgetAlerts.current.has(monthlyAlertKey)) {
-          triggeredBudgetAlerts.current.add(monthlyAlertKey);
+      const now = new Date();
+      const year = now.getFullYear();
+      const month = formatPad(now.getMonth() + 1);
+      const day = formatPad(now.getDate());
 
-          const message = `Peringatan Anggaran: Total pengeluaran bulanan Anda telah mencapai ${monthlyPercent}% (${formatRupiah(newMonthlySpent)} dari limit ${formatRupiah(monthlyLimit)}). Harap perhatikan batas pengeluaran Anda.`;
+      const checks: Array<{
+        periodType: "daily" | "monthly" | "yearly";
+        periodLabel: "Harian" | "Bulanan" | "Tahunan";
+        periodKey: string;
+        spent: number;
+        limit: number;
+      }> = [
+        {
+          periodType: "daily",
+          periodLabel: "Harian",
+          periodKey: `daily-${year}-${month}-${day}`,
+          spent: newDailySpent,
+          limit: dailyLimit,
+        },
+        {
+          periodType: "monthly",
+          periodLabel: "Bulanan",
+          periodKey: `monthly-${year}-${month}`,
+          spent: newMonthlySpent,
+          limit: monthlyLimit,
+        },
+        {
+          periodType: "yearly",
+          periodLabel: "Tahunan",
+          periodKey: `yearly-${year}`,
+          spent: newYearlySpent,
+          limit: yearlyLimit,
+        },
+      ];
 
-          addNotification({
-            message,
-            category: "Peringatan Anggaran",
+      const currentProfileLevels = {
+        ...(budgetAlertLevelsRef.current[profileId] || {}),
+      };
+      let levelsChanged = false;
+
+      checks.forEach(({ periodType, periodLabel, periodKey, spent, limit }) => {
+        if (!limit || limit <= 0) {
+          if (periodKey in currentProfileLevels) {
+            delete currentProfileLevels[periodKey];
+            levelsChanged = true;
+          }
+          return;
+        }
+
+        const rawPercent = (spent / limit) * 100;
+        const level = Math.min(100, Math.floor(rawPercent / 10) * 10);
+        const lastLevel = currentProfileLevels[periodKey] ?? 0;
+
+        if (level < lastLevel) {
+          // User menaikkan batas anggaran / menurunkan rasio pemakaian -> sesuaikan threshold
+          currentProfileLevels[periodKey] = level;
+          levelsChanged = true;
+          return;
+        }
+
+        if (level >= 10 && level > lastLevel) {
+          currentProfileLevels[periodKey] = level;
+          levelsChanged = true;
+
+          const alertContent = buildBudgetAlertContent({
+            periodType,
+            periodLabel,
+            percent: rawPercent,
+            level,
+            spent,
+            limit,
           });
 
-          if (Platform.OS === "android") {
-            ToastAndroid.show(
-              "⚠️ Peringatan: Pengeluaran bulanan telah mencapai 80%!",
-              ToastAndroid.LONG,
-            );
-          } else {
-            Alert.alert("Peringatan Anggaran (80%)", message);
-          }
-        }
-      }
-
-      // Annual Budget Check (80% threshold)
-      if (yearlyLimit > 0) {
-        const yearlyPercent = Math.round((newYearlySpent / yearlyLimit) * 100);
-        const yearlyAlertKey = `${profileId}-yearly-80-${new Date().getFullYear()}`;
-
-        if (yearlyPercent >= 80 && !triggeredBudgetAlerts.current.has(yearlyAlertKey)) {
-          triggeredBudgetAlerts.current.add(yearlyAlertKey);
-
-          const message = `Peringatan Anggaran: Akumulasi pengeluaran tahun berjalan Anda telah mencapai ${yearlyPercent}% (${formatRupiah(newYearlySpent)} dari total anggaran tahunan ${formatRupiah(yearlyLimit)}).`;
-
           addNotification({
-            message,
-            category: "Peringatan Anggaran Tahunan",
+            title: alertContent.title,
+            body: alertContent.body,
+            message: alertContent.body,
+            category: "budget",
+            profileId,
+            meta: {
+              periodType,
+              periodLabel,
+              periodKey,
+              level: alertContent.level,
+              percent: alertContent.displayPercent,
+              tier: alertContent.tier,
+              spent,
+              limit,
+            },
           });
 
-          if (Platform.OS === "android") {
-            ToastAndroid.show(
-              "⚠️ Peringatan: Pengeluaran tahunan telah mencapai 80%!",
-              ToastAndroid.LONG,
-            );
-          } else {
-            Alert.alert("Peringatan Anggaran Tahunan (80%)", message);
-          }
+          showImmediateNotification({
+            title: alertContent.title,
+            body: alertContent.body,
+            category: "budget",
+            tier: alertContent.tier,
+            channelId: NOTIFICATION_CHANNELS.BUDGET,
+            data: {
+              category: "budget",
+              periodType,
+              periodKey,
+              level: alertContent.level,
+              percent: alertContent.displayPercent,
+              tier: alertContent.tier,
+              tag: `vorfine-budget-${periodKey}-${alertContent.level}`,
+            },
+          }).catch(() => {});
         }
+      });
+
+      if (levelsChanged) {
+        const nextLevelsMap = {
+          ...budgetAlertLevelsRef.current,
+          [profileId]: currentProfileLevels,
+        };
+        budgetAlertLevelsRef.current = nextLevelsMap;
+        setBudgetAlertLevelsByProfile(nextLevelsMap);
+        saveData(getAccountKey(STORAGE_KEYS.BUDGET_ALERT_LEVELS), nextLevelsMap);
       }
     },
-    [addNotification],
+    [addNotification, getAccountKey],
   );
 
   // Transaction Actions with Real-time Timestamp and Budget Checking
@@ -625,10 +863,14 @@ useEffect(() => {
         updatedFin.yearlyExpense = (updatedFin.yearlyExpense || 0) + item.amount;
       }
 
-      setFinanceByProfile((prev) => ({
-        ...prev,
-        [selectedProfileId]: updatedFin,
-      }));
+      setFinanceByProfile((prev) => {
+        const nextFinMap = {
+          ...prev,
+          [selectedProfileId]: updatedFin,
+        };
+        saveData(getAccountKey(STORAGE_KEYS.FINANCE), nextFinMap);
+        return nextFinMap;
+      });
 
       const newItem: TransactionItem = {
         id: `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
@@ -670,13 +912,15 @@ useEffect(() => {
         });
       }
 
-      // Check budget alert if it was an expense
+      // Check tiered budget alert (setiap kenaikan 10%) if it was an expense
       if (item.type === "expense") {
         checkBudgetThresholds(
+          updatedFin.dailyExpense,
           updatedFin.monthlyExpense,
-          updatedFin.yearlyExpense,
+          updatedFin.yearlyExpense || 0,
+          updatedFin.dailyBudget,
           updatedFin.monthlyBudget,
-          updatedFin.yearlyBudget,
+          updatedFin.yearlyBudget || 0,
           selectedProfileId,
         );
       }
@@ -707,6 +951,104 @@ useEffect(() => {
     [selectedProfileId, getAccountKey, user?.id],
   );
 
+  // Helper internal: jadwalkan notifikasi perangkat (expo-notifications / Web fallback)
+  const scheduleAlarmForItem = useCallback(
+    async (item: ScheduleItem, logScheduledEntry = true): Promise<string | null> => {
+      if (!item.alarmEnabled || item.completed) return null;
+
+      const triggerDate = computeScheduleTriggerDate(item);
+      if (!triggerDate || triggerDate.getTime() <= Date.now()) {
+        return null;
+      }
+
+      const reminderMins = parseReminderMinutes(item.reminderTime);
+      const reminderLabel = item.reminderTime || `${reminderMins} Menit Sebelum`;
+      const startLabel = item.startTime || item.time;
+      const alertTitle = `Pengingat Jadwal: ${item.title}`;
+      const alertBody = `"${item.title}" akan dimulai dalam ${reminderMins} menit (${startLabel}).`;
+      const triggerTimeStr = `${formatPad(triggerDate.getHours())}:${formatPad(triggerDate.getMinutes())} WIB`;
+
+      const notificationId = await scheduleLocalNotification({
+        title: alertTitle,
+        body: alertBody,
+        triggerDate,
+        category: "schedule",
+        channelId: NOTIFICATION_CHANNELS.SCHEDULE,
+        data: {
+          category: "schedule",
+          scheduleId: item.id,
+          profileId: item.profileId || selectedProfileId,
+          reminderTime: reminderLabel,
+          dateKey: item.dateKey,
+        },
+        onWebTrigger: () => {
+          const dedupKey = `triggered-${item.id}`;
+          if (triggeredScheduleAlerts.current.has(dedupKey)) return;
+          triggeredScheduleAlerts.current.add(dedupKey);
+
+          addNotification({
+            title: alertTitle,
+            body: alertBody,
+            message: alertBody,
+            category: "schedule",
+            profileId: item.profileId || selectedProfileId,
+            meta: {
+              scheduleId: item.id,
+              status: "triggered",
+              reminderTime: reminderLabel,
+            },
+          });
+
+          setSchedulesByProfile((prev) => {
+            const pId = item.profileId || selectedProfileId;
+            const updated = {
+              ...prev,
+              [pId]: (prev[pId] || []).map((s) =>
+                s.id === item.id ? { ...s, reminderTriggered: true } : s,
+              ),
+            };
+            saveData(getAccountKey(STORAGE_KEYS.SCHEDULES), updated);
+            return updated;
+          });
+        },
+      });
+
+      if (logScheduledEntry) {
+        const scheduledDateText = item.dateKey || selectedDateKey;
+        addNotification({
+          title: "Alarm Jadwal Diaktifkan",
+          body: `Pengingat "${item.title}" (${reminderLabel}) dijadwalkan pada ${scheduledDateText} pukul ${triggerTimeStr}.`,
+          category: "schedule",
+          profileId: item.profileId || selectedProfileId,
+          meta: {
+            scheduleId: item.id,
+            status: "scheduled",
+            triggerAt: triggerDate.toISOString(),
+            reminderTime: reminderLabel,
+            notificationId,
+          },
+        });
+      }
+
+      if (notificationId) {
+        setSchedulesByProfile((prev) => {
+          const pId = item.profileId || selectedProfileId;
+          const updated = {
+            ...prev,
+            [pId]: (prev[pId] || []).map((s) =>
+              s.id === item.id ? { ...s, notificationId } : s,
+            ),
+          };
+          saveData(getAccountKey(STORAGE_KEYS.SCHEDULES), updated);
+          return updated;
+        });
+      }
+
+      return notificationId;
+    },
+    [selectedDateKey, selectedProfileId, addNotification, getAccountKey],
+  );
+
   // Schedule Actions
   const addSchedule = useCallback(
     (item: Omit<ScheduleItem, "id" | "completed"> & { id?: string }) => {
@@ -717,6 +1059,7 @@ useEffect(() => {
         dateKey: item.dateKey || selectedDateKey,
         profileId: selectedProfileId,
         reminderTriggered: false,
+        notificationId: null,
       };
 
       setSchedulesByProfile((prev) => {
@@ -745,48 +1088,48 @@ useEffect(() => {
         });
       }
 
-      // 3. Exact One-Shot Timer if Schedule starts today in the future
+      // Jadwalkan notifikasi perangkat jika Alarm Aktivitas aktif & waktu trigger di masa depan
       if (newItem.alarmEnabled) {
-        const reminderMins = parseReminderMinutes(newItem.reminderTime);
-        const startMins = getScheduleStartMinutes(newItem);
-        if (startMins !== 9999) {
-          const now = new Date();
-          const currentDayMins = now.getHours() * 60 + now.getMinutes();
-          const targetTriggerMins = startMins - reminderMins;
-
-          // If trigger time is within current day and in the future
-          if (
-            newItem.dateKey ===
-              `${now.getFullYear()}-${formatPad(now.getMonth() + 1)}-${formatPad(now.getDate())}` &&
-            targetTriggerMins >= currentDayMins
-          ) {
-            const delayMs = (targetTriggerMins - currentDayMins) * 60 * 1000;
-            if (delayMs > 0 && delayMs < 24 * 60 * 60 * 1000) {
-              setTimeout(() => {
-                const alertMsg = `Pengingat Jadwal: "${newItem.title}" akan dimulai dalam ${reminderMins} menit (${newItem.startTime || newItem.time}).`;
-                addNotification({
-                  message: alertMsg,
-                  category: "Pengingat Jadwal",
-                });
-                if (Platform.OS === "android") {
-                  ToastAndroid.show(`⏰ ${alertMsg}`, ToastAndroid.LONG);
-                } else {
-                  Alert.alert("Pengingat Jadwal", alertMsg);
-                }
-              }, delayMs);
-            }
-          }
-        }
+        scheduleAlarmForItem(newItem, true).catch(() => {});
       }
     },
-    [selectedDateKey, selectedProfileId, addNotification, getAccountKey, user?.id],
+    [selectedDateKey, selectedProfileId, scheduleAlarmForItem, getAccountKey, user?.id],
   );
 
   const updateSchedule = useCallback(
     (id: string, updatedFields: Partial<ScheduleItem>) => {
+      const existing = (schedulesByProfile[selectedProfileId] || []).find(
+        (item) => item.id === id,
+      );
+      if (!existing) return;
+
+      const merged: ScheduleItem = {
+        ...existing,
+        ...updatedFields,
+      };
+
+      const alarmConfigChanged =
+        "alarmEnabled" in updatedFields ||
+        "reminderTime" in updatedFields ||
+        "startTime" in updatedFields ||
+        "time" in updatedFields ||
+        "dateKey" in updatedFields ||
+        "title" in updatedFields ||
+        "completed" in updatedFields;
+
+      if (alarmConfigChanged) {
+        // Batalkan notifikasi lama sebelum menjadwalkan ulang atau mematikan
+        if (existing.notificationId) {
+          cancelScheduledNotification(existing.notificationId).catch(() => {});
+          merged.notificationId = null;
+        }
+        triggeredScheduleAlerts.current.delete(`triggered-${id}`);
+        merged.reminderTriggered = false;
+      }
+
       setSchedulesByProfile((prev) => {
         const list = (prev[selectedProfileId] || []).map((item) =>
-          item.id === id ? { ...item, ...updatedFields } : item,
+          item.id === id ? merged : item,
         );
         const updated = {
           ...prev,
@@ -795,12 +1138,25 @@ useEffect(() => {
         saveData(getAccountKey(STORAGE_KEYS.SCHEDULES), updated);
         return updated;
       });
+
+      if (alarmConfigChanged && merged.alarmEnabled && !merged.completed) {
+        scheduleAlarmForItem(merged, true).catch(() => {});
+      }
     },
-    [selectedProfileId, getAccountKey],
+    [schedulesByProfile, selectedProfileId, scheduleAlarmForItem, getAccountKey],
   );
 
   const deleteSchedule = useCallback(
     (id: string) => {
+      const existing = (schedulesByProfile[selectedProfileId] || []).find(
+        (item) => item.id === id,
+      );
+      if (existing?.notificationId) {
+        cancelScheduledNotification(existing.notificationId).catch(() => {});
+      }
+      triggeredScheduleAlerts.current.delete(`triggered-${id}`);
+      triggeredScheduleAlerts.current.delete(id);
+
       setSchedulesByProfile((prev) => {
         const updated = {
           ...prev,
@@ -819,19 +1175,29 @@ useEffect(() => {
         });
       }
     },
-    [selectedProfileId, getAccountKey, user?.id],
+    [schedulesByProfile, selectedProfileId, getAccountKey, user?.id],
   );
 
   const toggleCompleteSchedule = useCallback(
     (id: string) => {
+      const existing = (schedulesByProfile[selectedProfileId] || []).find(
+        (item) => item.id === id,
+      );
       let isCompletedNext = false;
+      let nextItem: ScheduleItem | null = null;
+
       setSchedulesByProfile((prev) => {
         const updated = {
           ...prev,
           [selectedProfileId]: (prev[selectedProfileId] || []).map((item) => {
             if (item.id === id) {
               isCompletedNext = !item.completed;
-              return { ...item, completed: !item.completed };
+              nextItem = {
+                ...item,
+                completed: isCompletedNext,
+                ...(isCompletedNext ? { notificationId: null } : {}),
+              };
+              return nextItem;
             }
             return item;
           }),
@@ -840,6 +1206,12 @@ useEffect(() => {
         return updated;
       });
 
+      if (isCompletedNext && existing?.notificationId) {
+        cancelScheduledNotification(existing.notificationId).catch(() => {});
+      } else if (!isCompletedNext && nextItem && (nextItem as ScheduleItem).alarmEnabled) {
+        scheduleAlarmForItem(nextItem, false).catch(() => {});
+      }
+
       // Modul 4 Step 5: Update Data (UPDATE) Status Aktivitas di Supabase
       if (user?.id) {
         updateSupabaseActivityStatus(id, isCompletedNext, user.id).catch((sbErr) => {
@@ -847,10 +1219,10 @@ useEffect(() => {
         });
       }
     },
-    [selectedProfileId, getAccountKey, user?.id],
+    [schedulesByProfile, selectedProfileId, scheduleAlarmForItem, getAccountKey, user?.id],
   );
 
-  // 3. Background Scheduler / Listener for Schedule Reminders (Ticker checking every 5 seconds)
+  // Foreground Scheduler Fallback (memastikan pengingat tetap terpicu walau tanpa OS notification permission)
   useEffect(() => {
     const checkScheduleReminders = () => {
       const now = new Date();
@@ -863,9 +1235,8 @@ useEffect(() => {
       const userSchedules = schedulesByProfile[selectedProfileId] || [];
 
       userSchedules.forEach((item) => {
-        if (!item.alarmEnabled || item.reminderTriggered) return;
+        if (!item.alarmEnabled || item.completed || item.reminderTriggered) return;
 
-        // Check if date matches today or if dateKey is today
         const isToday = !item.dateKey || item.dateKey === todayKey;
         if (!isToday) return;
 
@@ -874,34 +1245,55 @@ useEffect(() => {
         if (startMins === 9999) return;
 
         const triggerMins = startMins - reminderMins;
+        const dedupKey = `triggered-${item.id}`;
 
-        // If current minute matches trigger window and hasn't started yet
+        // Jika sudah masuk jendela trigger dan belum pernah dipicu (hindari duplikat dengan listener native/web timer)
         if (
           nowMinutes >= triggerMins &&
           nowMinutes <= startMins &&
-          !triggeredScheduleAlerts.current.has(item.id)
+          !triggeredScheduleAlerts.current.has(dedupKey)
         ) {
-          triggeredScheduleAlerts.current.add(item.id);
+          triggeredScheduleAlerts.current.add(dedupKey);
 
-          // Mark schedule item as triggered
-          setSchedulesByProfile((prev) => ({
-            ...prev,
-            [selectedProfileId]: (prev[selectedProfileId] || []).map((s) =>
-              s.id === item.id ? { ...s, reminderTriggered: true } : s,
-            ),
-          }));
-
-          const alertMsg = `Pengingat Jadwal: "${item.title}" akan dimulai dalam ${reminderMins} menit (${item.startTime || item.time}).`;
-
-          addNotification({
-            message: alertMsg,
-            category: "Pengingat Jadwal",
+          setSchedulesByProfile((prev) => {
+            const updated = {
+              ...prev,
+              [selectedProfileId]: (prev[selectedProfileId] || []).map((s) =>
+                s.id === item.id ? { ...s, reminderTriggered: true } : s,
+              ),
+            };
+            saveData(getAccountKey(STORAGE_KEYS.SCHEDULES), updated);
+            return updated;
           });
 
-          if (Platform.OS === "android") {
-            ToastAndroid.show(`⏰ ${alertMsg}`, ToastAndroid.LONG);
-          } else {
-            Alert.alert("Pengingat Jadwal", alertMsg);
+          const alertTitle = `Pengingat Jadwal: ${item.title}`;
+          const alertMsg = `"${item.title}" akan dimulai dalam ${reminderMins} menit (${item.startTime || item.time}).`;
+
+          addNotification({
+            title: alertTitle,
+            body: alertMsg,
+            message: alertMsg,
+            category: "schedule",
+            meta: {
+              scheduleId: item.id,
+              status: "triggered",
+              reminderTime: item.reminderTime || `${reminderMins} Menit Sebelum`,
+            },
+          });
+
+          // Kirim banner/notifikasi perangkat hanya jika belum dijadwalkan via OS native notificationId
+          if (!item.notificationId || Platform.OS === "web") {
+            showImmediateNotification({
+              title: alertTitle,
+              body: alertMsg,
+              category: "schedule",
+              channelId: NOTIFICATION_CHANNELS.SCHEDULE,
+              data: {
+                category: "schedule",
+                scheduleId: item.id,
+                tag: `vorfine-sched-fallback-${item.id}`,
+              },
+            }).catch(() => {});
           }
         }
       });
@@ -909,140 +1301,168 @@ useEffect(() => {
 
     const intervalId = setInterval(checkScheduleReminders, 5000);
     return () => clearInterval(intervalId);
-  }, [schedulesByProfile, selectedProfileId, addNotification]);
+  }, [schedulesByProfile, selectedProfileId, addNotification, getAccountKey]);
 
-  // Filtered schedules for calendar screen and home screen
-  const filteredSchedules = activeSchedules
-    .filter((item) => {
-      const matchesDate = item.dateKey === selectedDateKey;
-      const matchesQuery =
-        searchQuery.trim().length === 0 ||
-        item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.category.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.time.toLowerCase().includes(searchQuery.toLowerCase());
+  // Filtered schedules for calendar screen and home screen (memoized)
+  const filteredSchedules = useMemo(() => {
+    const normalizedQuery = searchQuery.trim().toLowerCase();
+    return activeSchedules
+      .filter((item) => {
+        const matchesDate = item.dateKey === selectedDateKey;
+        const matchesQuery =
+          normalizedQuery.length === 0 ||
+          item.title.toLowerCase().includes(normalizedQuery) ||
+          item.category.toLowerCase().includes(normalizedQuery) ||
+          item.time.toLowerCase().includes(normalizedQuery);
 
-      return matchesDate && matchesQuery;
-    })
-    .sort(sortSchedulesByTime);
+        return matchesDate && matchesQuery;
+      })
+      .sort(sortSchedulesByTime);
+  }, [activeSchedules, selectedDateKey, searchQuery]);
 
   // 9. Profile Actions with Complete State Isolation and Reset
-  const selectProfile = (id: string) => {
-    try {
-      setSelectedProfileId(id);
-      const updated = profiles.map((p) => ({ ...p, isCurrent: p.id === id }));
-      setProfiles(updated);
-      saveData(getAccountKey(STORAGE_KEYS.SELECTED_PROFILE), id);
-      saveData(getAccountKey(STORAGE_KEYS.PROFILES), updated);
-    } catch (err) {
-      console.error("selectProfile error:", err);
-    }
-  };
-
-  const addProfile = (name: string) => {
-    try {
-      const newId = Date.now().toString();
-      const newProfile: Profile = {
-        id: newId,
-        name,
-        isCurrent: true,
-      };
-
-      // Initialize clean isolated state for the new profile
-      const newFinance = {
-        ...financeByProfile,
-        [newId]: createDefaultFinanceData(INDONESIAN_MONTHS[new Date().getMonth()]),
-      };
-      const newTx = {
-        ...transactionsByProfile,
-        [newId]: [],
-      };
-      const newSched = {
-        ...schedulesByProfile,
-        [newId]: [],
-      };
-      const newNotif = {
-        ...notificationsByProfile,
-        [newId]: [],
-      };
-
-      setFinanceByProfile(newFinance);
-      setTransactionsByProfile(newTx);
-      setSchedulesByProfile(newSched);
-      setNotificationsByProfile(newNotif);
-
-      const updatedProfiles = [
-        ...profiles.map((p) => ({ ...p, isCurrent: false })),
-        newProfile,
-      ];
-
-      setProfiles(updatedProfiles);
-      setSelectedProfileId(newId);
-
-      saveData(getAccountKey(STORAGE_KEYS.PROFILES), updatedProfiles);
-      saveData(getAccountKey(STORAGE_KEYS.SELECTED_PROFILE), newId);
-      saveData(getAccountKey(STORAGE_KEYS.FINANCE), newFinance);
-      saveData(getAccountKey(STORAGE_KEYS.TRANSACTIONS), newTx);
-      saveData(getAccountKey(STORAGE_KEYS.SCHEDULES), newSched);
-      saveData(getAccountKey(STORAGE_KEYS.NOTIFICATIONS), newNotif);
-    } catch (err) {
-      console.error("addProfile error:", err);
-    }
-  };
-
-  const deleteProfile = (id: string) => {
-    try {
-      if (!id) {
-        console.warn("deleteProfile: ID profil tidak ditemukan");
-        return;
+  const selectProfile = useCallback(
+    (id: string) => {
+      try {
+        setSelectedProfileId(id);
+        const updated = profiles.map((p) => ({ ...p, isCurrent: p.id === id }));
+        setProfiles(updated);
+        saveData(getAccountKey(STORAGE_KEYS.SELECTED_PROFILE), id);
+        saveData(getAccountKey(STORAGE_KEYS.PROFILES), updated);
+      } catch (err) {
+        console.error("selectProfile error:", err);
       }
+    },
+    [profiles, getAccountKey],
+  );
 
-      const remaining = profiles.filter((p) => p.id !== id);
-      const newActiveId =
-        selectedProfileId === id
-          ? remaining.length > 0
-            ? remaining[0].id
-            : ""
-          : selectedProfileId;
-      const updatedProfiles = remaining.map((p) => ({
-        ...p,
-        isCurrent: p.id === newActiveId,
-      }));
+  const addProfile = useCallback(
+    (name: string) => {
+      try {
+        const newId = Date.now().toString();
+        const newProfile: Profile = {
+          id: newId,
+          name,
+          isCurrent: true,
+        };
 
-      setProfiles(updatedProfiles);
-      setSelectedProfileId(newActiveId);
+        // Initialize clean isolated state for the new profile
+        const newFinance = {
+          ...financeByProfile,
+          [newId]: createDefaultFinanceData(
+            INDONESIAN_MONTHS[new Date().getMonth()],
+          ),
+        };
+        const newTx = {
+          ...transactionsByProfile,
+          [newId]: [],
+        };
+        const newSched = {
+          ...schedulesByProfile,
+          [newId]: [],
+        };
+        const newNotif = {
+          ...notificationsByProfile,
+          [newId]: [],
+        };
 
-      saveData(getAccountKey(STORAGE_KEYS.PROFILES), updatedProfiles);
-      saveData(getAccountKey(STORAGE_KEYS.SELECTED_PROFILE), newActiveId);
+        setFinanceByProfile(newFinance);
+        setTransactionsByProfile(newTx);
+        setSchedulesByProfile(newSched);
+        setNotificationsByProfile(newNotif);
 
-      // Clean up associated data
-      setFinanceByProfile((prev) => {
-        const copy = { ...prev };
-        delete copy[id];
-        saveData(getAccountKey(STORAGE_KEYS.FINANCE), copy);
-        return copy;
-      });
-      setTransactionsByProfile((prev) => {
-        const copy = { ...prev };
-        delete copy[id];
-        saveData(getAccountKey(STORAGE_KEYS.TRANSACTIONS), copy);
-        return copy;
-      });
-      setSchedulesByProfile((prev) => {
-        const copy = { ...prev };
-        delete copy[id];
-        saveData(getAccountKey(STORAGE_KEYS.SCHEDULES), copy);
-        return copy;
-      });
-      setNotificationsByProfile((prev) => {
-        const copy = { ...prev };
-        delete copy[id];
-        saveData(getAccountKey(STORAGE_KEYS.NOTIFICATIONS), copy);
-        return copy;
-      });
-    } catch (err) {
-      console.error("deleteProfile error:", err);
-    }
-  };
+        const updatedProfiles = [
+          ...profiles.map((p) => ({ ...p, isCurrent: false })),
+          newProfile,
+        ];
+
+        setProfiles(updatedProfiles);
+        setSelectedProfileId(newId);
+
+        saveData(getAccountKey(STORAGE_KEYS.PROFILES), updatedProfiles);
+        saveData(getAccountKey(STORAGE_KEYS.SELECTED_PROFILE), newId);
+        saveData(getAccountKey(STORAGE_KEYS.FINANCE), newFinance);
+        saveData(getAccountKey(STORAGE_KEYS.TRANSACTIONS), newTx);
+        saveData(getAccountKey(STORAGE_KEYS.SCHEDULES), newSched);
+        saveData(getAccountKey(STORAGE_KEYS.NOTIFICATIONS), newNotif);
+      } catch (err) {
+        console.error("addProfile error:", err);
+      }
+    },
+    [
+      financeByProfile,
+      transactionsByProfile,
+      schedulesByProfile,
+      notificationsByProfile,
+      profiles,
+      getAccountKey,
+    ],
+  );
+
+  const deleteProfile = useCallback(
+    (id: string) => {
+      try {
+        if (!id) {
+          console.warn("deleteProfile: ID profil tidak ditemukan");
+          return;
+        }
+
+        const remaining = profiles.filter((p) => p.id !== id);
+        const newActiveId =
+          selectedProfileId === id
+            ? remaining.length > 0
+              ? remaining[0].id
+              : ""
+            : selectedProfileId;
+        const updatedProfiles = remaining.map((p) => ({
+          ...p,
+          isCurrent: p.id === newActiveId,
+        }));
+
+        setProfiles(updatedProfiles);
+        setSelectedProfileId(newActiveId);
+
+        saveData(getAccountKey(STORAGE_KEYS.PROFILES), updatedProfiles);
+        saveData(getAccountKey(STORAGE_KEYS.SELECTED_PROFILE), newActiveId);
+
+        // Clean up associated data
+        setFinanceByProfile((prev) => {
+          const copy = { ...prev };
+          delete copy[id];
+          saveData(getAccountKey(STORAGE_KEYS.FINANCE), copy);
+          return copy;
+        });
+        setTransactionsByProfile((prev) => {
+          const copy = { ...prev };
+          delete copy[id];
+          saveData(getAccountKey(STORAGE_KEYS.TRANSACTIONS), copy);
+          return copy;
+        });
+        setSchedulesByProfile((prev) => {
+          const copy = { ...prev };
+          delete copy[id];
+          saveData(getAccountKey(STORAGE_KEYS.SCHEDULES), copy);
+          return copy;
+        });
+        setNotificationsByProfile((prev) => {
+          const copy = { ...prev };
+          delete copy[id];
+          saveData(getAccountKey(STORAGE_KEYS.NOTIFICATIONS), copy);
+          return copy;
+        });
+        setBudgetAlertLevelsByProfile((prev) => {
+          const copy = { ...prev };
+          delete copy[id];
+          budgetAlertLevelsRef.current = copy;
+          saveData(getAccountKey(STORAGE_KEYS.BUDGET_ALERT_LEVELS), copy);
+          return copy;
+        });
+      } catch (err) {
+        console.error("deleteProfile error:", err);
+      }
+    },
+    [profiles, selectedProfileId, getAccountKey],
+  );
 
   const updateFinanceData = useCallback(
     (data: Partial<FinanceData>) => {
@@ -1050,14 +1470,27 @@ useEffect(() => {
         const cur = prev[selectedProfileId] || createDefaultFinanceData();
         const updated = { ...cur, ...data };
 
-        // Check if updating budget limits triggered 80% alert
-        checkBudgetThresholds(
-          updated.monthlyExpense,
-          updated.yearlyExpense,
-          updated.monthlyBudget,
-          updated.yearlyBudget,
-          selectedProfileId,
-        );
+        // Check if updating budget limits adjusts or crosses any 10% threshold (deferred outside state updater)
+        const snapDaily = updated.dailyExpense;
+        const snapMonthly = updated.monthlyExpense;
+        const snapYearly = updated.yearlyExpense || 0;
+        const snapDailyLimit = updated.dailyBudget;
+        const snapMonthlyLimit = updated.monthlyBudget;
+        const snapYearlyLimit = updated.yearlyBudget || 0;
+        const snapProfileId = selectedProfileId;
+        const tId = setTimeout(() => {
+          pendingTimeoutsRef.current.delete(tId);
+          checkBudgetThresholds(
+            snapDaily,
+            snapMonthly,
+            snapYearly,
+            snapDailyLimit,
+            snapMonthlyLimit,
+            snapYearlyLimit,
+            snapProfileId,
+          );
+        }, 0);
+        pendingTimeoutsRef.current.add(tId);
 
         const newMap = {
           ...prev,
@@ -1070,52 +1503,101 @@ useEffect(() => {
     [selectedProfileId, checkBudgetThresholds, getAccountKey],
   );
 
+  const contextValue = useMemo<AppContextType>(
+    () => ({
+      currentTime,
+      currentTimeStr,
+      currentLiveDateStr,
+      currentLiveTimeWithSeconds,
+      schedules: activeSchedules,
+      addSchedule,
+      updateSchedule,
+      deleteSchedule,
+      toggleCompleteSchedule,
+      currentYear,
+      currentMonth,
+      selectedDay,
+      selectedDateKey,
+      formattedSelectedDate,
+      setSelectedDay,
+      prevMonth,
+      nextMonth,
+      monthName,
+      searchQuery,
+      setSearchQuery,
+      filteredSchedules,
+      profiles,
+      selectedProfileId,
+      selectProfile,
+      addProfile,
+      deleteProfile,
+      currentProfile,
+      resetStore,
+      financeData: activeFinanceData,
+      updateFinanceData,
+      transactions: activeTransactions,
+      addTransaction,
+      deleteTransaction,
+      notifications: activeNotifications,
+      addNotification,
+      toggleReadNotification,
+      markNotificationRead,
+      markAllNotificationsRead,
+      deleteNotification,
+      clearNotifications,
+      hasUnreadNotification,
+      unreadNotificationCount,
+      activeTab,
+      setActiveTab,
+    }),
+    [
+      currentTime,
+      currentTimeStr,
+      currentLiveDateStr,
+      currentLiveTimeWithSeconds,
+      activeSchedules,
+      addSchedule,
+      updateSchedule,
+      deleteSchedule,
+      toggleCompleteSchedule,
+      currentYear,
+      currentMonth,
+      selectedDay,
+      selectedDateKey,
+      formattedSelectedDate,
+      setSelectedDay,
+      prevMonth,
+      nextMonth,
+      monthName,
+      searchQuery,
+      filteredSchedules,
+      profiles,
+      selectedProfileId,
+      selectProfile,
+      addProfile,
+      deleteProfile,
+      currentProfile,
+      resetStore,
+      activeFinanceData,
+      updateFinanceData,
+      activeTransactions,
+      addTransaction,
+      deleteTransaction,
+      activeNotifications,
+      addNotification,
+      toggleReadNotification,
+      markNotificationRead,
+      markAllNotificationsRead,
+      deleteNotification,
+      clearNotifications,
+      hasUnreadNotification,
+      unreadNotificationCount,
+      activeTab,
+    ],
+  );
+
   return (
-    <AppContext.Provider
-      value={{
-        currentTime,
-        currentTimeStr,
-        currentLiveDateStr,
-        currentLiveTimeWithSeconds,
-        schedules: activeSchedules,
-        addSchedule,
-        updateSchedule,
-        deleteSchedule,
-        toggleCompleteSchedule,
-        currentYear,
-        currentMonth,
-        selectedDay,
-        selectedDateKey,
-        formattedSelectedDate,
-        setSelectedDay,
-        prevMonth,
-        nextMonth,
-        monthName,
-        searchQuery,
-        setSearchQuery,
-        filteredSchedules,
-        profiles,
-        selectedProfileId,
-        selectProfile,
-        addProfile,
-        deleteProfile,
-        currentProfile,
-        resetStore,
-        financeData: activeFinanceData,
-        updateFinanceData,
-        transactions: activeTransactions,
-        addTransaction,
-        deleteTransaction,
-        notifications: activeNotifications,
-        addNotification,
-        toggleReadNotification,
-        deleteNotification,
-        clearNotifications,
-        hasUnreadNotification,
-        activeTab,
-        setActiveTab,
-      }}
-    >
+    <AppContext.Provider value={contextValue}>
       {children}
     </AppContext.Provider>
   );

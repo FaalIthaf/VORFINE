@@ -1,16 +1,24 @@
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { Colors, Spacing } from "@/constants/theme";
 
 interface NotificationFilterBarProps {
   isChecked: boolean;
   onToggle: () => void;
+  unreadCount?: number;
+  totalCount?: number;
+  onMarkAllRead?: () => void;
+  onClearAll?: () => void;
 }
 
 export const NotificationFilterBar: React.FC<NotificationFilterBarProps> = ({
   isChecked,
   onToggle,
+  unreadCount = 0,
+  totalCount = 0,
+  onMarkAllRead,
+  onClearAll,
 }) => {
   return (
     <View
@@ -19,28 +27,65 @@ export const NotificationFilterBar: React.FC<NotificationFilterBarProps> = ({
         isChecked ? styles.containerChecked : styles.containerUnchecked,
       ]}
     >
-      <Pressable
-        style={({ pressed }) => [styles.row, pressed && styles.pressedState]}
-        onPress={onToggle}
-        accessibilityRole="checkbox"
-        accessibilityState={{ checked: isChecked }}
-        accessibilityLabel="Filter notifikasi belum dibaca"
-      >
-        {/* Custom Square Checkbox */}
-        <View
-          style={[
-            styles.checkboxBase,
-            isChecked ? styles.checkboxChecked : styles.checkboxUnchecked,
-          ]}
+      <View style={styles.barContent}>
+        <Pressable
+          style={({ pressed }) => [styles.row, pressed && styles.pressedState]}
+          onPress={onToggle}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: isChecked }}
+          accessibilityLabel="Filter notifikasi belum dibaca"
         >
-          {isChecked && (
-            <Ionicons name="checkmark" size={13} color={Colors.white} />
+          {/* Custom Square Checkbox */}
+          <View
+            style={[
+              styles.checkboxBase,
+              isChecked ? styles.checkboxChecked : styles.checkboxUnchecked,
+            ]}
+          >
+            {isChecked && (
+              <Ionicons name="checkmark" size={13} color={Colors.white} />
+            )}
+          </View>
+
+          {/* Label Teks "Belum Dibaca" */}
+          <Text style={styles.labelText}>
+            Belum Dibaca{unreadCount > 0 ? ` (${unreadCount})` : ""}
+          </Text>
+        </Pressable>
+
+        {/* Action Buttons */}
+        <View style={styles.actionsRow}>
+          {unreadCount > 0 && onMarkAllRead && (
+            <Pressable
+              style={({ pressed }) => [
+                styles.actionBtn,
+                pressed && styles.pressedState,
+              ]}
+              onPress={onMarkAllRead}
+              accessibilityRole="button"
+              accessibilityLabel="Tandai semua notifikasi sudah dibaca"
+            >
+              <Ionicons name="checkmark-done" size={14} color="#42767D" />
+              <Text style={styles.actionBtnText}>Tandai Semua</Text>
+            </Pressable>
+          )}
+          {totalCount > 0 && onClearAll && (
+            <Pressable
+              style={({ pressed }) => [
+                styles.actionBtn,
+                styles.clearBtn,
+                pressed && styles.pressedState,
+              ]}
+              onPress={onClearAll}
+              accessibilityRole="button"
+              accessibilityLabel="Hapus semua notifikasi"
+            >
+              <Ionicons name="trash-outline" size={14} color="#C0392B" />
+              <Text style={styles.clearBtnText}>Hapus</Text>
+            </Pressable>
           )}
         </View>
-
-        {/* Label Teks "Belum Dibaca" */}
-        <Text style={styles.labelText}>Belum Dibaca</Text>
-      </Pressable>
+      </View>
     </View>
   );
 };
@@ -58,10 +103,18 @@ const styles = StyleSheet.create({
   containerUnchecked: {
     backgroundColor: "#F2F4F5",
   },
+  barContent: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: 8,
+  },
   row: {
     flexDirection: "row",
     alignItems: "center",
     alignSelf: "flex-start",
+    ...(Platform.OS === "web" ? { cursor: "pointer" as any } : {}),
   },
   checkboxBase: {
     width: 19,
@@ -84,6 +137,37 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: "600",
     color: "#2C3E50",
+  },
+  actionsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  actionBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+    backgroundColor: Colors.white,
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    ...(Platform.OS === "web" ? { cursor: "pointer" as any } : {}),
+  },
+  actionBtnText: {
+    fontSize: 11.5,
+    fontWeight: "600",
+    color: "#2D4E53",
+  },
+  clearBtn: {
+    borderColor: "#FECACA",
+    backgroundColor: "#FEF2F2",
+  },
+  clearBtnText: {
+    fontSize: 11.5,
+    fontWeight: "600",
+    color: "#C0392B",
   },
   pressedState: {
     opacity: 0.75,

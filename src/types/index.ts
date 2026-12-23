@@ -17,6 +17,7 @@ export interface ScheduleItem {
   endTime?: string;
   profileId?: string;
   reminderTriggered?: boolean;
+  notificationId?: string | null;
 }
 
 export interface Profile {
@@ -80,12 +81,15 @@ export type PeriodFilterMode = "all" | "day" | "month" | "year";
 
 export interface NotificationItem {
   id: string;
+  title?: string;
+  body?: string;
   message: string;
   time: string;
   isRead: boolean;
-  category?: string;
+  category?: "schedule" | "budget" | string;
   profileId?: string;
   timestamp?: number;
+  meta?: Record<string, any>;
 }
 
 // App Info & Changelog Types

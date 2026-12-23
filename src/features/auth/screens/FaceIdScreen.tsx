@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Alert,
   Animated,
@@ -32,6 +32,13 @@ export const FaceIdScreen: React.FC = () => {
 
   // Scan line animation
   const [scanLineAnim] = useState(() => new Animated.Value(0));
+  const navTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (navTimerRef.current) clearTimeout(navTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     const scanLoop = Animated.loop(
@@ -39,12 +46,12 @@ export const FaceIdScreen: React.FC = () => {
         Animated.timing(scanLineAnim, {
           toValue: 1,
           duration: 1800,
-          useNativeDriver: true,
+          useNativeDriver: Platform.OS !== "web",
         }),
         Animated.timing(scanLineAnim, {
           toValue: 0,
           duration: 1800,
-          useNativeDriver: true,
+          useNativeDriver: Platform.OS !== "web",
         }),
       ])
     );
@@ -68,7 +75,8 @@ export const FaceIdScreen: React.FC = () => {
       setScanProgress(100);
       setScanSuccess(true);
       showToast("Wajah Berhasil Dikenali!");
-      setTimeout(() => {
+      if (navTimerRef.current) clearTimeout(navTimerRef.current);
+      navTimerRef.current = setTimeout(() => {
         router.replace("/" as any);
       }, 700);
     } catch {

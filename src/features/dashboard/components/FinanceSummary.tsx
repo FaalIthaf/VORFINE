@@ -11,7 +11,7 @@ interface FinanceSummaryProps {
   onPressExpense?: () => void;
 }
 
-export const FinanceSummary: React.FC<FinanceSummaryProps> = ({
+const FinanceSummaryComponent: React.FC<FinanceSummaryProps> = ({
   incomeAmount,
   expenseAmount,
   monthName,
@@ -88,6 +88,8 @@ export const FinanceSummary: React.FC<FinanceSummaryProps> = ({
     </View>
   );
 };
+
+export const FinanceSummary = React.memo(FinanceSummaryComponent);
 
 const styles = StyleSheet.create({
   container: {

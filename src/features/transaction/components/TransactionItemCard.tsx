@@ -13,7 +13,7 @@ export interface TransactionItemCardProps {
   onPress?: () => void;
 }
 
-export const TransactionItemCard: React.FC<TransactionItemCardProps> = ({
+const TransactionItemCardComponent: React.FC<TransactionItemCardProps> = ({
   title,
   note,
   date,
@@ -74,6 +74,8 @@ export const TransactionItemCard: React.FC<TransactionItemCardProps> = ({
     </Pressable>
   );
 };
+
+export const TransactionItemCard = React.memo(TransactionItemCardComponent);
 
 const styles = StyleSheet.create({
   cardContainer: {

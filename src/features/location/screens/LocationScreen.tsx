@@ -154,6 +154,10 @@ export const LocationScreen: React.FC = () => {
         // 2. Fallback ke OpenStreetMap Nominatim jika hasil kosong ([]) atau tidak didukung (Web / gagal)
         const controller =
           typeof AbortController !== "undefined" ? new AbortController() : null;
+        if (geocodeAbortRef.current) {
+          geocodeAbortRef.current.abort();
+        }
+        geocodeAbortRef.current = controller;
         if (controller) {
           timeoutId = setTimeout(() => controller.abort(), 10000);
         }
@@ -394,6 +398,16 @@ export const LocationScreen: React.FC = () => {
   }, [useHighAccuracy, applyLocationFix]);
 
   // Pantau status foreground/background aplikasi demi efisiensi baterai
+  const geocodeAbortRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    return () => {
+      if (geocodeAbortRef.current) {
+        geocodeAbortRef.current.abort();
+        geocodeAbortRef.current = null;
+      }
+    };
+  }, []);
+
   useEffect(() => {
     const appStateSub = AppState.addEventListener("change", (nextState) => {
       setIsAppActive(nextState === "active");

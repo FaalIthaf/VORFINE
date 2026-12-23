@@ -30,6 +30,7 @@ export interface InfoScreenProps {
   onPressProfile?: () => void;
   onPressNotification?: () => void;
   hasUnreadNotification?: boolean;
+  unreadCount?: number;
   activeNavTab?: TabType;
   onSelectNavTab?: (tab: TabType) => void;
   showHeader?: boolean;
@@ -44,6 +45,7 @@ export const InfoScreen: React.FC<InfoScreenProps> = ({
   onPressProfile,
   onPressNotification,
   hasUnreadNotification = true,
+  unreadCount,
   activeNavTab = "menu",
   onSelectNavTab,
   showHeader = true,
@@ -115,6 +117,7 @@ export const InfoScreen: React.FC<InfoScreenProps> = ({
           onPressProfile={onPressProfile || (() => {})}
           onPressNotification={onPressNotification || (() => {})}
           hasUnreadNotification={hasUnreadNotification}
+          unreadCount={unreadCount}
         />
       )}
 

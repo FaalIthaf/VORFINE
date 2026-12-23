@@ -5,7 +5,7 @@ import {
   Spacing,
 } from "@/constants/theme";
 import { useApp } from "@/context/AppContext";
-import { PeriodFilterMode } from "@/types";
+import { PeriodFilterMode, TransactionItem } from "@/types";
 import {
   filterTransactionsByPeriod,
   MONTH_SHORT_ID,
@@ -13,14 +13,15 @@ import {
 } from "@/utils/dateUtils";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
+  FlatList,
+  ListRenderItem,
   Modal,
   Platform,
   Pressable,
   RefreshControl,
-  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
@@ -33,12 +34,22 @@ import { DetailSummaryCard } from "../components/DetailSummaryCard";
 import { PeriodFilter } from "../components/PeriodFilter";
 import { TransactionItemCard } from "../components/TransactionItemCard";
 
+const PAGE_SIZE = 15;
+
 export const IncomeDetailScreen: React.FC = () => {
   const router = useRouter();
   const { transactions, addTransaction, financeData } = useApp();
 
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [visibleCount, setVisibleCount] = useState<number>(PAGE_SIZE);
+  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
+    };
+  }, []);
 
   // Period Filter State (Hari, Bulan, Tahun, Semua)
   const [filterMode, setFilterMode] = useState<PeriodFilterMode>("month");
@@ -95,9 +106,11 @@ export const IncomeDetailScreen: React.FC = () => {
     }
   };
 
-  const onRefresh = React.useCallback(() => {
+  const onRefresh = useCallback(() => {
+    if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
     setRefreshing(true);
-    setTimeout(() => {
+    setVisibleCount(PAGE_SIZE);
+    refreshTimerRef.current = setTimeout(() => {
       setRefreshing(false);
       showFeedback("Data pemasukan berhasil dimuat ulang");
     }, 500);
@@ -193,6 +206,121 @@ export const IncomeDetailScreen: React.FC = () => {
     );
   };
 
+  const paginatedTransactions = useMemo(
+    () => filteredTransactions.slice(0, visibleCount),
+    [filteredTransactions, visibleCount],
+  );
+  const hasMoreItems = filteredTransactions.length > visibleCount;
+
+  const keyExtractor = useCallback((item: TransactionItem) => item.id, []);
+
+  const renderTransactionItem: ListRenderItem<TransactionItem> = useCallback(
+    ({ item }) => (
+      <View style={styles.responsiveWrapper}>
+        <TransactionItemCard
+          title={item.title}
+          note={item.note}
+          date={item.date}
+          amount={item.amount}
+          balance={item.balance}
+          type="income"
+          onPress={() =>
+            showFeedback(
+              `Detail: ${item.title} (${item.amount}) pada ${item.date}`,
+            )
+          }
+        />
+      </View>
+    ),
+    [],
+  );
+
+  const listHeader = useMemo(
+    () => (
+      <View style={styles.responsiveWrapper}>
+        {/* Filter Periode (Hari, Bulan, Tahun, Semua) */}
+        <PeriodFilter
+          currentMode={filterMode}
+          currentLabel={selectedPeriod.label}
+          currentPeriodText={selectedPeriod.period}
+          onSelectMode={handleSelectMode}
+          onSelectPeriod={handleSelectPeriod}
+        />
+
+        {/* Card Utama Top (Summary Card) */}
+        <DetailSummaryCard
+          title="Total Pemasukan"
+          amount={formatRupiah(totalAmount)}
+          transactionCount={filteredTransactions.length}
+        />
+
+        {/* Riwayat Transaksi Section Header */}
+        <View style={styles.historySection}>
+          <View style={styles.sectionHeaderRow}>
+            <View style={styles.sectionBadge}>
+              <Text style={styles.sectionBadgeText}>Riwayat Transaksi</Text>
+            </View>
+            <Pressable
+              style={styles.addBtnSmall}
+              onPress={openAddModal}
+              hitSlop={8}
+            >
+              <Ionicons name="add" size={16} color={Colors.white} />
+              <Text style={styles.addBtnSmallText}>Tambah</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    ),
+    [
+      filterMode,
+      selectedPeriod.label,
+      selectedPeriod.period,
+      totalAmount,
+      filteredTransactions.length,
+    ],
+  );
+
+  const listEmpty = useMemo(
+    () => (
+      <View style={styles.responsiveWrapper}>
+        <View style={styles.emptyContainer}>
+          <Ionicons
+            name="wallet-outline"
+            size={40}
+            color="#A2B4B7"
+            style={{ marginBottom: 8 }}
+          />
+          <Text style={styles.emptyTitle}>Tidak ada transaksi</Text>
+          <Text style={styles.emptyText}>
+            {searchQuery.trim()
+              ? `Tidak ditemukan transaksi dengan kata kunci "${searchQuery}"`
+              : `Tidak ada pemasukan pada periode ${selectedPeriod.label} (${selectedPeriod.period}).`}
+          </Text>
+        </View>
+      </View>
+    ),
+    [searchQuery, selectedPeriod.label, selectedPeriod.period],
+  );
+
+  const listFooter = useMemo(() => {
+    if (!hasMoreItems) return undefined;
+    return (
+      <View style={styles.responsiveWrapper}>
+        <Pressable
+          style={styles.loadMoreBtn}
+          onPress={() => setVisibleCount((c) => c + PAGE_SIZE)}
+          accessibilityRole="button"
+          accessibilityLabel="Muat lebih banyak transaksi pemasukan"
+        >
+          <Text style={styles.loadMoreBtnText}>
+            Muat Lebih Banyak ({filteredTransactions.length - visibleCount} lagi)
+          </Text>
+        </Pressable>
+      </View>
+    );
+  }, [hasMoreItems, filteredTransactions.length, visibleCount]);
+
   return (
     <View style={styles.rootContainer}>
       <StatusBar {...({ barStyle: "light-content", backgroundColor: Colors.primary } as any)} />
@@ -204,10 +332,20 @@ export const IncomeDetailScreen: React.FC = () => {
         onBackPress={handleBack}
       />
 
-      <ScrollView
+      <FlatList
+        data={paginatedTransactions}
+        keyExtractor={keyExtractor}
+        renderItem={renderTransactionItem}
+        ListHeaderComponent={listHeader}
+        ListEmptyComponent={listEmpty}
+        ListFooterComponent={listFooter}
         style={styles.scrollArea}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        initialNumToRender={10}
+        maxToRenderPerBatch={10}
+        windowSize={5}
+        removeClippedSubviews={Platform.OS === "android"}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -216,80 +354,7 @@ export const IncomeDetailScreen: React.FC = () => {
             tintColor={Colors.primary}
           />
         }
-      >
-        <View style={styles.responsiveWrapper}>
-          {/* Filter Periode (Hari, Bulan, Tahun, Semua) */}
-          <PeriodFilter
-            currentMode={filterMode}
-            currentLabel={selectedPeriod.label}
-            currentPeriodText={selectedPeriod.period}
-            onSelectMode={handleSelectMode}
-            onSelectPeriod={handleSelectPeriod}
-          />
-
-          {/* Card Utama Top (Summary Card) */}
-          <DetailSummaryCard
-            title="Total Pemasukan"
-            amount={formatRupiah(totalAmount)}
-            transactionCount={filteredTransactions.length}
-          />
-
-          {/* Riwayat Transaksi Section */}
-          <View style={styles.historySection}>
-            <View style={styles.sectionHeaderRow}>
-              {/* Header Badge */}
-              <View style={styles.sectionBadge}>
-                <Text style={styles.sectionBadgeText}>Riwayat Transaksi</Text>
-              </View>
-              <Pressable
-                style={styles.addBtnSmall}
-                onPress={openAddModal}
-                hitSlop={8}
-              >
-                <Ionicons name="add" size={16} color={Colors.white} />
-                <Text style={styles.addBtnSmallText}>Tambah</Text>
-              </Pressable>
-            </View>
-
-            {/* List Transaksi */}
-            <View style={styles.itemsList}>
-              {filteredTransactions.length > 0 ? (
-                filteredTransactions.map((item, index) => (
-                  <TransactionItemCard
-                    key={`${item.id}-${index}`}
-                    title={item.title}
-                    note={item.note}
-                    date={item.date}
-                    amount={item.amount}
-                    balance={item.balance}
-                    type="income"
-                    onPress={() =>
-                      showFeedback(
-                        `Detail: ${item.title} (${item.amount}) pada ${item.date}`,
-                      )
-                    }
-                  />
-                ))
-              ) : (
-                <View style={styles.emptyContainer}>
-                  <Ionicons
-                    name="wallet-outline"
-                    size={40}
-                    color="#A2B4B7"
-                    style={{ marginBottom: 8 }}
-                  />
-                  <Text style={styles.emptyTitle}>Tidak ada transaksi</Text>
-                  <Text style={styles.emptyText}>
-                    {searchQuery.trim()
-                      ? `Tidak ditemukan transaksi dengan kata kunci "${searchQuery}"`
-                      : `Tidak ada pemasukan pada periode ${selectedPeriod.label} (${selectedPeriod.period}).`}
-                  </Text>
-                </View>
-              )}
-            </View>
-          </View>
-        </View>
-      </ScrollView>
+      />
 
       {/* Modal Tambah Pemasukan */}
       <Modal
@@ -531,6 +596,21 @@ const styles = StyleSheet.create({
     color: Colors.white,
     fontWeight: "700",
     fontSize: 13.5,
+  },
+  loadMoreBtn: {
+    backgroundColor: Colors.white,
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    borderRadius: BorderRadius.md,
+    paddingVertical: 10,
+    alignItems: "center",
+    marginTop: Spacing.xs,
+    marginBottom: Spacing.md,
+  },
+  loadMoreBtnText: {
+    color: Colors.primary,
+    fontSize: 12.5,
+    fontWeight: "700",
   },
 });
 

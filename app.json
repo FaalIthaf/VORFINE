@@ -8,7 +8,9 @@
     "scheme": "vorfine",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "bundleIdentifier": "com.mukasi.VORFINE",
+      "buildNumber": "1"
     },
     "android": {
       "adaptiveIcon": {
@@ -18,7 +20,8 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.mukasi.VORFINE"
+      "package": "com.mukasi.VORFINE",
+      "versionCode": 1
     },
     "web": {
       "output": "static",
@@ -35,6 +38,7 @@
         }
       ],
       "expo-secure-store",
+      "expo-notifications",
       "expo-font",
       "expo-image",
       "expo-status-bar",
@@ -46,12 +50,24 @@
           "isIosBackgroundLocationEnabled": false,
           "isAndroidBackgroundLocationEnabled": false
         }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "VORFÍNE membutuhkan izin akses kamera untuk fitur pemindaian.",
+          "microphonePermission": "VORFÍNE membutuhkan izin mikrofon saat menggunakan perekaman kamera.",
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": true
+        }
       ]
     ],
     "experiments": {
       "typedRoutes": true,
       "asyncRoutes": false,
       "reactCompiler": true
+    },
+    "extra": {
+      "appDisplayName": "VORFÍNE"
     }
   }
 }

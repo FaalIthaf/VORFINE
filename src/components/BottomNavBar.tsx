@@ -10,7 +10,7 @@ interface BottomNavBarProps {
   onSelectTab: (tab: TabType) => void;
 }
 
-export const BottomNavBar: React.FC<BottomNavBarProps> = ({
+const BottomNavBarComponent: React.FC<BottomNavBarProps> = ({
   activeTab,
   onSelectTab,
 }) => {
@@ -37,6 +37,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
         >
           <Image
             source={require("../../assets/images/tabIcons/HomeIcon.png")}
+            fadeDuration={0}
             style={[
               styles.customIcon,
               { opacity: activeTab === "home" ? 1 : 0.65 },
@@ -59,6 +60,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
         >
           <Image
             source={require("../../assets/images/tabIcons/MoneyIcon.png")}
+            fadeDuration={0}
             style={[
               styles.customMoneyIcon,
               { opacity: activeTab === "finance" ? 1 : 0.65 },
@@ -131,6 +133,8 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
     </View>
   );
 };
+
+export const BottomNavBar = React.memo(BottomNavBarComponent);
 
 const styles = StyleSheet.create({
   navContainer: {

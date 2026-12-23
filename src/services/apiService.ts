@@ -15,6 +15,8 @@ import {
   ProgramDTO,
   TransactionDTO,
 } from "../models";
+import { getDefaultApiBaseUrl, REQUEST_TIMEOUT_MS } from "@/config/env";
+import { logger } from "@/utils/logger";
 import { supabase } from "./supabase";
 
 // ============================================================================
@@ -49,12 +51,35 @@ export function getBaseUrl(): string {
     return tunnel.replace(/\/+$/, "");
   }
 
-  if (Platform.OS === "web" && typeof window !== "undefined") {
-    const host = window.location.hostname || "localhost";
-    return `http://${host}:5000`;
-  }
+  return getDefaultApiBaseUrl(LOCAL_IP);
+}
 
-  return `http://${LOCAL_IP}:5000`;
+/**
+ * Helper fetch aman dengan AbortController timeout terstandar (anti hanging request)
+ */
+async function fetchWithTimeout(
+  url: string,
+  options: RequestInit = {},
+  timeoutMs: number = REQUEST_TIMEOUT_MS,
+): Promise<Response> {
+  if (typeof AbortController === "undefined") {
+    return fetch(url, options);
+  }
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      ...options,
+      signal: options.signal || controller.signal,
+    });
+  } catch (err: any) {
+    if (err?.name === "AbortError") {
+      throw new Error("Waktu permintaan ke server habis. Silakan coba lagi.");
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }
 
 export const BASE_URL = getBaseUrl();
@@ -305,7 +330,7 @@ export function fetchWithCustomPromise(
       );
     }
 
-    fetch(endpointUrl, {
+    fetchWithTimeout(endpointUrl, {
       headers: { Accept: "application/json" },
     })
       .then((res: Response) => {
@@ -342,18 +367,15 @@ export function fetchWithCustomPromise(
             balanceAfter: 2000000,
           }),
         );
-        console.log(
-          "=== OUTPUT RESOLVE APISERVICE ===",
-          JSON.stringify(mappedObjects, null, 2),
-        );
+        logger.debug("OUTPUT RESOLVE APISERVICE", { count: mappedObjects.length });
         resolve(mappedObjects);
       })
 
       .catch((err: any) => {
-        console.log("=== OUTPUT REJECT APISERVICE ===", err.message);
+        logger.debug("OUTPUT REJECT APISERVICE", err?.message);
         reject(
           new Error(
-            `[Pekan Demo - reject()]: Gagal mengambil data: ${err?.message || err}`,
+            "Gagal mengambil data transaksi dari server. Periksa koneksi internet Anda lalu coba lagi.",
           ),
         );
       });
@@ -376,14 +398,14 @@ export function executePromiseDemoChaining(
 
   return fetchWithCustomPromise(DUMMY_GET_URL)
     .then((resultList: TransactionDTO[]) => {
-      console.log(
+      logger.debug(
         "[Pekan Demo - .then()]: Data berhasil diterima dari DummyJSON:",
         resultList.length,
       );
       return Promise.resolve(resultList);
     })
     .catch((err: Error) => {
-      console.error("[Pekan Demo - .catch()]: Error ditangkap:", err.message);
+      logger.error("[Pekan Demo - .catch()]: Error ditangkap:", err.message);
       return Promise.reject(err);
     });
 }

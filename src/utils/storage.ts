@@ -1,14 +1,12 @@
 // src/utils/storage.ts
-let AsyncStorage: any = null;
-try {
-  AsyncStorage = require("@react-native-async-storage/async-storage")?.default || require("@react-native-async-storage/async-storage");
-} catch {
-  // Not installed or not available; fallback to SecureStore / memoryStore
-}
+// Native storage adapter (expo-secure-store + in-memory fallback).
+// Catatan: Tidak memakai require("@react-native-async-storage/async-storage") statis
+// agar Metro/Expo Web tidak melempar unresolved module error / fetchThenEvalJs error
+// saat paket tersebut belum terpasang di node_modules.
+// Web menggunakan src/utils/storage.web.ts secara otomatis.
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 
-// ─── Keys for regular (non-sensitive) data ───────────────────────────
 export const STORAGE_KEYS = {
   PROFILES: "vorfine_profiles",
   SELECTED_PROFILE: "vorfine_selectedProfileId",
@@ -16,9 +14,9 @@ export const STORAGE_KEYS = {
   TRANSACTIONS: "vorfine_transactionsByProfile",
   SCHEDULES: "vorfine_schedulesByProfile",
   NOTIFICATIONS: "vorfine_notificationsByProfile",
+  BUDGET_ALERT_LEVELS: "vorfine_budgetAlertLevelsByProfile",
 };
 
-// ─── Keys for sensitive data (stored in SecureStore) ─────────────────
 export const SECURE_KEYS = {
   ACCESS_TOKEN: "access_token",
   SESSION_TOKEN: "vorfine_session_token",
@@ -26,19 +24,18 @@ export const SECURE_KEYS = {
   REGISTERED_USERS: "vorfine_registered_users",
 };
 
-// In-memory fallback cache ensures data integrity across components even if native storage drivers fail
+// In-memory fallback cache memastikan konsistensi data lintas komponen selama sesi berjalan
 const memoryStore = new Map<string, string>();
-
 const isWeb = Platform.OS === "web";
 
 const getWebStorage = (): Storage | null => {
-  if (typeof window !== "undefined" && window.localStorage) {
+  if (isWeb && typeof window !== "undefined" && window.localStorage) {
     return window.localStorage;
   }
   return null;
 };
 
-// ─── Regular Storage (AsyncStorage with Web localStorage & Memory Fallback) ──
+// ─── Regular Storage ─────────────────────────────────────────────────────────
 export const saveData = async (key: string, value: any): Promise<void> => {
   try {
     const json = JSON.stringify(value);
@@ -48,29 +45,23 @@ export const saveData = async (key: string, value: any): Promise<void> => {
       try {
         getWebStorage()?.setItem(key, json);
       } catch {
-        // web storage quota or privacy mode error
+        // ignore quota/privacy errors
       }
       return;
     }
 
-    // Try AsyncStorage on native
-    try {
-      await AsyncStorage.setItem(key, json);
-      return;
-    } catch {
-      // If AsyncStorage native module is null or fails, try SecureStore as fallback if small
-      if (json.length < 2000) {
-        try {
-          if (await SecureStore.isAvailableAsync()) {
-            await SecureStore.setItemAsync(`_fb_${key}`, json);
-          }
-        } catch {
-          // ignore
+    // Simpan ke SecureStore jika ukuran aman (< 2000 byte per key)
+    if (json.length < 2000) {
+      try {
+        if (await SecureStore.isAvailableAsync()) {
+          await SecureStore.setItemAsync(`_fb_${key}`, json);
         }
+      } catch {
+        // fallback tetap di memoryStore
       }
     }
-  } catch (e) {
-    // Memory store holds it safely
+  } catch {
+    // fallback tetap di memoryStore
   }
 };
 
@@ -90,33 +81,20 @@ export const loadData = async <T>(key: string, fallback: T): Promise<T> => {
       return mem != null ? (JSON.parse(mem) as T) : fallback;
     }
 
-    // Native: Try AsyncStorage
     try {
-      const json = await AsyncStorage.getItem(key);
-      if (json != null) {
-        memoryStore.set(key, json);
-        return JSON.parse(json) as T;
+      if (await SecureStore.isAvailableAsync()) {
+        const fb = await SecureStore.getItemAsync(`_fb_${key}`);
+        if (fb != null) {
+          memoryStore.set(key, fb);
+          return JSON.parse(fb) as T;
+        }
       }
     } catch {
-      // Fallback: check SecureStore fallback
-      try {
-        if (await SecureStore.isAvailableAsync()) {
-          const fb = await SecureStore.getItemAsync(`_fb_${key}`);
-          if (fb != null) {
-            memoryStore.set(key, fb);
-            return JSON.parse(fb) as T;
-          }
-        }
-      } catch {
-        // ignore
-      }
+      // ignore
     }
 
     const mem = memoryStore.get(key);
-    if (mem != null) {
-      return JSON.parse(mem) as T;
-    }
-    return fallback;
+    return mem != null ? (JSON.parse(mem) as T) : fallback;
   } catch {
     return fallback;
   }
@@ -130,13 +108,6 @@ export const clearAllData = async (): Promise<void> => {
     } catch {
       // ignore
     }
-    return;
-  }
-
-  try {
-    await AsyncStorage.clear();
-  } catch {
-    // ignore
   }
 };
 
@@ -152,11 +123,6 @@ export const removeData = async (key: string): Promise<void> => {
   }
 
   try {
-    await AsyncStorage.removeItem(key);
-  } catch {
-    // ignore
-  }
-  try {
     if (await SecureStore.isAvailableAsync()) {
       await SecureStore.deleteItemAsync(`_fb_${key}`);
     }
@@ -167,14 +133,14 @@ export const removeData = async (key: string): Promise<void> => {
 
 export const getAccountStorageKey = (
   baseKey: string,
-  userIdentifier?: string | null
+  userIdentifier?: string | null,
 ): string => {
   if (!userIdentifier) return `${baseKey}_guest`;
   const sanitized = userIdentifier.toLowerCase().replace(/[^a-z0-9_-]/g, "_");
   return `${baseKey}_${sanitized}`;
 };
 
-// ─── Secure Storage (expo-secure-store on Native, localStorage on Web) ──
+// ─── Secure Storage (expo-secure-store on Native, localStorage on Web) ──────
 export const saveSecure = async (key: string, value: string): Promise<void> => {
   try {
     memoryStore.set(`__sec_${key}`, value);
@@ -187,21 +153,8 @@ export const saveSecure = async (key: string, value: string): Promise<void> => {
       return;
     }
 
-    let secureAvailable = false;
-    try {
-      secureAvailable = await SecureStore.isAvailableAsync();
-    } catch {
-      secureAvailable = false;
-    }
-
-    if (secureAvailable) {
+    if (await SecureStore.isAvailableAsync()) {
       await SecureStore.setItemAsync(key, value);
-    } else {
-      try {
-        await AsyncStorage.setItem(`__sec_${key}`, value);
-      } catch {
-        // memoryStore holds it
-      }
     }
   } catch {
     // memoryStore holds it
@@ -223,29 +176,12 @@ export const loadSecure = async (key: string): Promise<string | null> => {
       return memoryStore.get(`__sec_${key}`) || null;
     }
 
-    let secureAvailable = false;
-    try {
-      secureAvailable = await SecureStore.isAvailableAsync();
-    } catch {
-      secureAvailable = false;
-    }
-
-    if (secureAvailable) {
+    if (await SecureStore.isAvailableAsync()) {
       const val = await SecureStore.getItemAsync(key);
       if (val != null) {
         memoryStore.set(`__sec_${key}`, val);
         return val;
       }
-    }
-
-    try {
-      const asyncVal = await AsyncStorage.getItem(`__sec_${key}`);
-      if (asyncVal != null) {
-        memoryStore.set(`__sec_${key}`, asyncVal);
-        return asyncVal;
-      }
-    } catch {
-      // ignore
     }
 
     return memoryStore.get(`__sec_${key}`) || null;
@@ -266,21 +202,8 @@ export const deleteSecure = async (key: string): Promise<void> => {
       return;
     }
 
-    let secureAvailable = false;
-    try {
-      secureAvailable = await SecureStore.isAvailableAsync();
-    } catch {
-      secureAvailable = false;
-    }
-
-    if (secureAvailable) {
+    if (await SecureStore.isAvailableAsync()) {
       await SecureStore.deleteItemAsync(key);
-    }
-
-    try {
-      await AsyncStorage.removeItem(`__sec_${key}`);
-    } catch {
-      // ignore
     }
   } catch {
     // ignore
