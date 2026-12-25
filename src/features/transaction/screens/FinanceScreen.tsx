@@ -6,7 +6,8 @@ import { TabType } from "@/types";
 import { MONTH_SHORT_ID } from "@/utils/dateUtils";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { ReceiptPhotoField } from "../components/ReceiptPhotoField";
 import {
   Alert,
   Platform,
@@ -24,17 +25,31 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 export const FinanceScreen: React.FC = () => {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { financeData, updateFinanceData, addTransaction, setActiveTab } =
-    useApp();
+  const {
+    financeData,
+    updateFinanceData,
+    addTransaction,
+    setActiveTab,
+    capturedReceiptUri,
+    setCapturedReceiptUri,
+  } = useApp();
 
   // 7. New Transaction Form State (default: Pemasukan on left, Pengeluaran on right)
   const [transType, setTransType] = useState<"income" | "expense">("income");
   const [transTitle, setTransTitle] = useState("");
   const [transAmount, setTransAmount] = useState("");
+  const [transReceiptUri, setTransReceiptUri] = useState<string | null>(null);
   const [transDate, setTransDate] = useState<string>(() => {
     const now = new Date();
     return `${now.getDate()} ${MONTH_SHORT_ID[now.getMonth()]} ${now.getFullYear()}`;
   });
+
+  useEffect(() => {
+    if (capturedReceiptUri) {
+      setTransReceiptUri(capturedReceiptUri);
+      setCapturedReceiptUri(null);
+    }
+  }, [capturedReceiptUri, setCapturedReceiptUri]);
 
   // 6. Budget Edit State (Daily, Monthly, and Annual)
   const [isEditingBudget, setIsEditingBudget] = useState(false);
@@ -114,6 +129,7 @@ export const FinanceScreen: React.FC = () => {
       amount: amountNum,
       type: transType,
       date: transDate.trim() || undefined,
+      receiptUri: transReceiptUri || undefined,
     });
 
     const formatted = formatRupiah(amountNum);
@@ -122,6 +138,7 @@ export const FinanceScreen: React.FC = () => {
 
     setTransTitle("");
     setTransAmount("");
+    setTransReceiptUri(null);
 
     Alert.alert(
       "Transaksi Berhasil Disimpan",
@@ -169,8 +186,6 @@ export const FinanceScreen: React.FC = () => {
       router.replace("/" as any);
     } else if (tab === "schedule") {
       router.push("/schedule" as any);
-    } else if (tab === "sensor") {
-      router.push("/sensor" as any);
     } else if (tab === "menu") {
       router.replace("/" as any);
     }
@@ -178,7 +193,12 @@ export const FinanceScreen: React.FC = () => {
 
   return (
     <View style={styles.rootContainer}>
-      <StatusBar {...({ barStyle: "light-content", backgroundColor: Colors.primary } as any)} />
+      <StatusBar
+        {...({
+          barStyle: "light-content",
+          backgroundColor: Colors.primary,
+        } as any)}
+      />
 
       {/* 8. Header with Responsive Safe Area & Synchronized Symmetrical BrandLogo */}
       <View
@@ -200,7 +220,7 @@ export const FinanceScreen: React.FC = () => {
         >
           <Ionicons name="arrow-back" size={24} color={Colors.white} />
         </Pressable>
-        <Text style={styles.headerTitle}>Mengatur Keuangan</Text>
+        <Text style={styles.headerTitle}> Atur Keuanganmu </Text>
         <View style={styles.headerRight}>
           <BrandLogo color={Colors.white} size="medium" />
         </View>
@@ -642,6 +662,13 @@ export const FinanceScreen: React.FC = () => {
               onChangeText={setTransTitle}
             />
           </View>
+
+          <ReceiptPhotoField
+            receiptUri={transReceiptUri}
+            type={transType}
+            onOpenCamera={() => router.push(`/camera?mode=${transType}` as any)}
+            onRemovePhoto={() => setTransReceiptUri(null)}
+          />
 
           <Pressable
             style={styles.submitTransBtn}

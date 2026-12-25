@@ -70,8 +70,11 @@ export interface AppContextType {
     type: TransactionType;
     date?: string;
     rawDate?: string;
+    receiptUri?: string;
   }) => void;
   deleteTransaction: (id: string) => void;
+  capturedReceiptUri: string | null;
+  setCapturedReceiptUri: (uri: string | null) => void;
 
   // Calendar Date State
   currentYear: number;
@@ -259,6 +262,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
   const [transactionsByProfile, setTransactionsByProfile] = useState<
     Record<string, TransactionItem[]>
   >({});
+
+  const [capturedReceiptUri, setCapturedReceiptUri] = useState<string | null>(
+    null,
+  );
 
   const [schedulesByProfile, setSchedulesByProfile] = useState<
     Record<string, ScheduleItem[]>
@@ -819,6 +826,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
       type: TransactionType;
       date?: string;
       rawDate?: string;
+      receiptUri?: string;
     }) => {
       const now = new Date();
       // Sinkronisasi tanggal: Jika user memasukkan tanggal (e.g. "28 Sep 2026") atau rawDate,
@@ -884,6 +892,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
         timestamp,
         numericAmount: item.amount,
         profileId: selectedProfileId,
+        receiptUri: item.receiptUri,
       };
 
       setTransactionsByProfile((prev) => {
@@ -1538,6 +1547,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
       transactions: activeTransactions,
       addTransaction,
       deleteTransaction,
+      capturedReceiptUri,
+      setCapturedReceiptUri,
       notifications: activeNotifications,
       addNotification,
       toggleReadNotification,
@@ -1583,6 +1594,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
       activeTransactions,
       addTransaction,
       deleteTransaction,
+      capturedReceiptUri,
       activeNotifications,
       addNotification,
       toggleReadNotification,

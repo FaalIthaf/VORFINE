@@ -32,13 +32,23 @@ import {
 import { DetailHeader } from "../components/DetailHeader";
 import { DetailSummaryCard } from "../components/DetailSummaryCard";
 import { PeriodFilter } from "../components/PeriodFilter";
+import {
+  ReceiptPhotoField,
+  ReceiptPreviewModal,
+} from "../components/ReceiptPhotoField";
 import { TransactionItemCard } from "../components/TransactionItemCard";
 
 const PAGE_SIZE = 15;
 
 export const ExpenseDetailScreen: React.FC = () => {
   const router = useRouter();
-  const { transactions, addTransaction, financeData } = useApp();
+  const {
+    transactions,
+    addTransaction,
+    financeData,
+    capturedReceiptUri,
+    setCapturedReceiptUri,
+  } = useApp();
 
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [refreshing, setRefreshing] = useState<boolean>(false);
@@ -74,6 +84,19 @@ export const ExpenseDetailScreen: React.FC = () => {
   const [newAmount, setNewAmount] = useState<string>("");
   const [newNote, setNewNote] = useState<string>("");
   const [newDate, setNewDate] = useState<string>("");
+  const [newReceiptUri, setNewReceiptUri] = useState<string | null>(null);
+  const [previewReceiptItem, setPreviewReceiptItem] =
+    useState<TransactionItem | null>(null);
+  const waitingForCameraRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (capturedReceiptUri && waitingForCameraRef.current) {
+      setNewReceiptUri(capturedReceiptUri);
+      setCapturedReceiptUri(null);
+      waitingForCameraRef.current = false;
+      setIsAddModalVisible(true);
+    }
+  }, [capturedReceiptUri, setCapturedReceiptUri]);
 
   const openAddModal = () => {
     let defaultDate = "";
@@ -193,12 +216,14 @@ export const ExpenseDetailScreen: React.FC = () => {
       type: "expense",
       note: newNote.trim() || undefined,
       date: newDate.trim() || undefined,
+      receiptUri: newReceiptUri || undefined,
     });
 
     setNewTitle("");
     setNewAmount("");
     setNewNote("");
     setNewDate("");
+    setNewReceiptUri(null);
     setIsAddModalVisible(false);
 
     showFeedback(
@@ -224,11 +249,16 @@ export const ExpenseDetailScreen: React.FC = () => {
           amount={item.amount}
           balance={item.balance}
           type="expense"
-          onPress={() =>
-            showFeedback(
-              `Detail: ${item.title} (${item.amount}) pada ${item.date}`,
-            )
-          }
+          receiptUri={item.receiptUri}
+          onPress={() => {
+            if (item.receiptUri) {
+              setPreviewReceiptItem(item);
+            } else {
+              showFeedback(
+                `Detail: ${item.title} (${item.amount}) pada ${item.date}`,
+              );
+            }
+          }}
         />
       </View>
     ),
@@ -445,6 +475,17 @@ export const ExpenseDetailScreen: React.FC = () => {
               />
             </View>
 
+            <ReceiptPhotoField
+              receiptUri={newReceiptUri}
+              type="expense"
+              onOpenCamera={() => {
+                waitingForCameraRef.current = true;
+                setIsAddModalVisible(false);
+                router.push("/camera?mode=expense" as any);
+              }}
+              onRemovePhoto={() => setNewReceiptUri(null)}
+            />
+
             <Pressable
               style={styles.submitModalBtn}
               onPress={handleSaveNewExpense}
@@ -454,6 +495,11 @@ export const ExpenseDetailScreen: React.FC = () => {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <ReceiptPreviewModal
+        item={previewReceiptItem}
+        onClose={() => setPreviewReceiptItem(null)}
+      />
     </View>
   );
 };

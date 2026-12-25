@@ -59,7 +59,7 @@ export interface FinanceData {
   yearlyBudget: number;
 }
 
-export type TabType = "home" | "finance" | "schedule" | "sensor" | "menu";
+export type TabType = "home" | "finance" | "schedule" | "menu";
 
 export type TransactionType = "income" | "expense";
 
@@ -75,6 +75,7 @@ export interface TransactionItem {
   timestamp?: number;
   numericAmount?: number;
   profileId?: string;
+  receiptUri?: string;
 }
 
 export type PeriodFilterMode = "all" | "day" | "month" | "year";

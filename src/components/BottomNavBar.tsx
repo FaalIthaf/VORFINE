@@ -90,27 +90,7 @@ const BottomNavBarComponent: React.FC<BottomNavBarProps> = ({
           {activeTab === "schedule" && <View style={styles.activeIndicator} />}
         </Pressable>
 
-        {/* Tab 4: Sensor Akselerometer (Di sebelah tombol menu kalender, kanan bawah) */}
-        <Pressable
-          style={({ pressed }) => [
-            styles.tabButton,
-            pressed && styles.pressedState,
-          ]}
-          onPress={() => onSelectTab("sensor")}
-          accessibilityRole="tab"
-          accessibilityState={{ selected: activeTab === "sensor" }}
-          accessibilityLabel="Sensor Akselerometer"
-        >
-          <MaterialCommunityIcons
-            name="motion-sensor"
-            size={28}
-            color={Colors.white}
-            style={{ opacity: activeTab === "sensor" ? 1 : 0.65 }}
-          />
-          {activeTab === "sensor" && <View style={styles.activeIndicator} />}
-        </Pressable>
-
-        {/* Tab 5: Menu / Info & Changelog (Icon Grid 4 Kotak) */}
+        {/* Tab 4: Menu / Info & Changelog (Icon Grid 4 Kotak) */}
         <Pressable
           style={({ pressed }) => [
             styles.tabButton,

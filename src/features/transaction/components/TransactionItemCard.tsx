@@ -2,6 +2,7 @@ import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { BorderRadius, Colors, Spacing } from "@/constants/theme";
 import { TransactionType } from "@/types";
+import { Ionicons } from "@expo/vector-icons";
 
 export interface TransactionItemCardProps {
   title: string;
@@ -10,6 +11,7 @@ export interface TransactionItemCardProps {
   amount: string;
   balance: string;
   type: TransactionType;
+  receiptUri?: string;
   onPress?: () => void;
 }
 
@@ -20,6 +22,7 @@ const TransactionItemCardComponent: React.FC<TransactionItemCardProps> = ({
   amount,
   balance,
   type,
+  receiptUri,
   onPress,
 }) => {
   const isIncome = type === "income";
@@ -48,6 +51,12 @@ const TransactionItemCardComponent: React.FC<TransactionItemCardProps> = ({
           </Text>
         ) : null}
         <Text style={styles.dateText}>{date}</Text>
+        {receiptUri ? (
+          <View style={styles.receiptBadge}>
+            <Ionicons name="camera" size={11} color={Colors.primary} />
+            <Text style={styles.receiptBadgeText}>Ada Bukti Foto</Text>
+          </View>
+        ) : null}
       </View>
 
       {/* Right Column: Nominal & Saldo */}
@@ -115,6 +124,22 @@ const styles = StyleSheet.create({
     fontWeight: "400",
     color: "#4A5B60",
     marginTop: 2,
+  },
+  receiptBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    marginTop: 4,
+    alignSelf: "flex-start",
+    backgroundColor: "#E0F2F1",
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  receiptBadgeText: {
+    fontSize: 10.5,
+    fontWeight: "600",
+    color: Colors.primary,
   },
   dateText: {
     fontSize: 11,

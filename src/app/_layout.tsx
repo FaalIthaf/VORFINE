@@ -3,7 +3,6 @@ import { InAppNotificationBanner } from "@/components/InAppNotificationBanner";
 import { AppProvider } from "@/context/AppContext";
 import { AuthProvider, useAuth } from "@/features/auth";
 import { subscribeNotificationResponse } from "@/services/notificationService";
-import "@/utils/sensorPolyfill";
 import { Stack, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useEffect } from "react";
@@ -105,10 +104,6 @@ export default function RootLayout() {
                 <Stack.Screen name="finance" options={{ title: "Keuangan" }} />
                 <Stack.Screen name="schedule" options={{ title: "Jadwal" }} />
                 <Stack.Screen
-                  name="sensor"
-                  options={{ title: "Sensor Akselerometer" }}
-                />
-                <Stack.Screen
                   name="location"
                   options={{ title: "Layanan Lokasi & Peta" }}
                 />
@@ -147,7 +142,10 @@ export default function RootLayout() {
                   name="auth/face-id"
                   options={{ title: "Verifikasi Face ID" }}
                 />
-                <Stack.Screen name="demo" options={{ title: "Demo Camera" }} />
+                <Stack.Screen
+                  name="camera"
+                  options={{ title: "Kamera Bukti Transaksi" }}
+                />
               </Stack>
               <InAppNotificationBanner />
             </AuthGuard>
