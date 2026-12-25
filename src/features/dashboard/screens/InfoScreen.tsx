@@ -231,12 +231,17 @@ export const InfoScreen: React.FC<InfoScreenProps> = ({
           </View>
         </View>
 
-        {/* D. KONTEN TAB 1: 📌 TENTANG APLIKASI */}
+        {/* D. KONTEN TAB 1: TENTANG APLIKASI */}
         {internalTab === "about" && (
           <View style={styles.tabContentContainer}>
             {/* Header Section */}
             <View style={styles.sectionHeaderRow}>
-              <Text style={styles.sectionEmoji}>📌</Text>
+              <Ionicons
+                name="sparkles"
+                size={18}
+                color="#538389"
+                style={styles.sectionIcon}
+              />
               <Text style={styles.sectionTitle}>TENTANG APLIKASI</Text>
             </View>
 
@@ -247,20 +252,28 @@ export const InfoScreen: React.FC<InfoScreenProps> = ({
 
             {/* Daftar Keunggulan */}
             <View style={styles.advantagesContainer}>
-              <Text style={styles.subSectionTitle}>
-                Keunggulan Utama Vorfine
-              </Text>
-              {appInfo.advantages.map((adv: AppAdvantage) => (
-                <View key={adv.id} style={styles.advantageRow}>
-                  <View style={styles.advIconBubble}>
-                    <Text style={styles.advIconEmoji}>{adv.icon}</Text>
+              <View style={styles.featuresHeaderRow}>
+                <Ionicons name="sparkles" size={18} color="#538389" />
+                <Text style={styles.featuresHeaderText}>
+                  Keunggulan Utama Vorfine
+                </Text>
+              </View>
+              <View style={styles.advantagesList}>
+                {appInfo.advantages.map((adv: AppAdvantage) => (
+                  <View key={adv.id} style={styles.advantageRow}>
+                    <Ionicons
+                      name="checkmark-circle"
+                      size={18}
+                      color="#538389"
+                      style={styles.advCheckIcon}
+                    />
+                    <View style={styles.advTextWrapper}>
+                      <Text style={styles.advTitleText}>{adv.title}</Text>
+                      <Text style={styles.advDescText}>{adv.description}</Text>
+                    </View>
                   </View>
-                  <View style={styles.advTextWrapper}>
-                    <Text style={styles.advTitleText}>{adv.title}</Text>
-                    <Text style={styles.advDescText}>{adv.description}</Text>
-                  </View>
-                </View>
-              ))}
+                ))}
+              </View>
             </View>
 
             {/* Fitur Utama Vorfine (All-in-One Checklist) */}
@@ -473,8 +486,7 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.sm + 4,
     paddingHorizontal: 2,
   },
-  sectionEmoji: {
-    fontSize: 17,
+  sectionIcon: {
     marginRight: 6,
   },
   sectionTitle: {
@@ -509,33 +521,16 @@ const styles = StyleSheet.create({
     borderColor: "#E2E8F0",
     marginBottom: Spacing.md,
   },
-  subSectionTitle: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#2C3E50",
-    marginBottom: Spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: "#F1F5F9",
-    paddingBottom: 6,
+  advantagesList: {
+    gap: 10,
   },
   advantageRow: {
     flexDirection: "row",
     alignItems: "flex-start",
-    marginBottom: Spacing.md,
   },
-  advIconBubble: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: "#F0FDF4",
-    justifyContent: "center",
-    alignItems: "center",
-    marginRight: Spacing.md,
-    borderWidth: 1,
-    borderColor: "#DCFCE7",
-  },
-  advIconEmoji: {
-    fontSize: 16,
+  advCheckIcon: {
+    marginRight: 8,
+    marginTop: 1,
   },
   advTextWrapper: {
     flex: 1,
