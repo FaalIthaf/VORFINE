@@ -457,6 +457,23 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
 
               await saveData(txKey, loadedTx);
               await saveData(financeKey, loadedFinance);
+            } else if (Array.isArray(supabaseTx) && supabaseTx.length === 0) {
+              loadedTx[profileId] = [];
+              const curMonth = new Date().getMonth();
+              const existingFin =
+                loadedFinance[profileId] ||
+                createDefaultFinanceData(INDONESIAN_MONTHS[curMonth]);
+              loadedFinance[profileId] = {
+                ...existingFin,
+                monthName: INDONESIAN_MONTHS[curMonth],
+                totalBalance: 0,
+                monthlyIncome: 0,
+                dailyExpense: 0,
+                monthlyExpense: 0,
+                yearlyExpense: 0,
+              };
+              await saveData(txKey, loadedTx);
+              await saveData(financeKey, loadedFinance);
             }
 
             const supabaseActivities = await fetchSupabaseActivities(user.id);
@@ -471,6 +488,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
                 profileId,
                 alarmEnabled: a.reminderEnabled,
               }));
+              await saveData(schedKey, loadedSched);
+            } else if (
+              Array.isArray(supabaseActivities) &&
+              supabaseActivities.length === 0
+            ) {
+              loadedSched[profileId] = [];
               await saveData(schedKey, loadedSched);
             }
 
@@ -492,6 +515,23 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
           } catch (sbErr) {
             console.warn("[AppContext] Supabase initial data sync notice:", sbErr);
           }
+        }
+
+        // Pastikan jika tidak ada transaksi sama sekali pada profil aktif, saldo & ringkasan kembali 0
+        const activeProfileId = loadedSelected || "1";
+        const activeTxList = loadedTx[activeProfileId] || [];
+        if (activeTxList.length === 0 && loadedFinance[activeProfileId]) {
+          const curMonthName = INDONESIAN_MONTHS[new Date().getMonth()];
+          loadedFinance[activeProfileId] = {
+            ...loadedFinance[activeProfileId],
+            monthName: curMonthName,
+            totalBalance: 0,
+            monthlyIncome: 0,
+            dailyExpense: 0,
+            monthlyExpense: 0,
+            yearlyExpense: 0,
+          };
+          await saveData(financeKey, loadedFinance);
         }
 
         setProfiles(loadedProfiles);

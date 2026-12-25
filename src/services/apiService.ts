@@ -632,17 +632,21 @@ export async function fetchSupabaseTransactions(
       throw new Error(error.message);
     }
 
-    return (data || []).map((row: any): TransactionDTO => ({
-      id: String(row.id),
-      title: row.title || "Transaksi",
-      amount: typeof row.amount === "number" ? row.amount : parseFloat(row.amount) || 0,
-      type: row.type === "income" ? "income" : "expense",
-      category: row.category || "Lainnya",
-      date: row.date || new Date(row.created_at || Date.now()).toISOString().split("T")[0],
-      description: row.note || row.description || "",
-      status: "completed",
-      balanceAfter: row.balance ? parseFloat(String(row.balance).replace(/[^0-9]/g, "")) || 0 : 0,
-    }));
+    return (data || []).map((row: any): TransactionDTO => {
+      const rawBal = row.balance ? String(row.balance).trim() : "";
+      const balIntPart = rawBal ? rawBal.split(",")[0].replace(/[^0-9]/g, "") : "";
+      return {
+        id: String(row.id),
+        title: row.title || "Transaksi",
+        amount: typeof row.amount === "number" ? row.amount : parseFloat(row.amount) || 0,
+        type: row.type === "income" ? "income" : "expense",
+        category: row.category || "Lainnya",
+        date: row.date || new Date(row.created_at || Date.now()).toISOString().split("T")[0],
+        description: row.note || row.description || "",
+        status: "completed",
+        balanceAfter: balIntPart ? parseInt(balIntPart, 10) || 0 : 0,
+      };
+    });
   } catch (err: any) {
     console.error("[apiService] Gagal fetchSupabaseTransactions:", err);
     throw err;
