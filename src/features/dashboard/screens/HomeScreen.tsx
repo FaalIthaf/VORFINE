@@ -5,11 +5,14 @@ import { useApp } from "@/context/AppContext";
 import { useAuth } from "@/features/auth";
 import { ProfileModal } from "@/features/profile";
 import { ScheduleSection } from "@/features/schedule/components/ScheduleSection";
-import { TransactionItemCard } from "@/features/transaction";
 import { TransactionDTO } from "@/models";
 import { apiService } from "@/services";
 import { TabType } from "@/types";
-import { parseAmountToNumber, parseTransactionDate } from "@/utils/dateUtils";
+import {
+  MONTH_NAMES_ID,
+  parseAmountToNumber,
+  parseTransactionDate,
+} from "@/utils/dateUtils";
 import { endPerfTimer, startPerfTimer } from "@/utils/perfMonitor";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
@@ -31,7 +34,7 @@ import {
     View,
 } from "react-native";
 import { BalanceCard } from "../components/BalanceCard";
-import { FinanceSummary } from "../components/FinanceSummary";
+import { CashFlowJournalCalendar } from "../components/CashFlowJournalCalendar";
 import { InfoScreen } from "./InfoScreen";
 
 export const HomeScreen: React.FC = () => {
@@ -63,6 +66,11 @@ export const HomeScreen: React.FC = () => {
   const [expensePeriod, setExpensePeriod] = useState<
     "daily" | "monthly" | "yearly"
   >("daily");
+  const [selectedCashFlowMonth, setSelectedCashFlowMonth] = useState<number>(
+    () => new Date().getMonth(),
+  );
+  const [isCashFlowMonthModalVisible, setIsCashFlowMonthModalVisible] =
+    useState<boolean>(false);
 
   // Financial Masking State
   const [isTotalBalanceMasked, setIsTotalBalanceMasked] =
@@ -280,6 +288,60 @@ export const HomeScreen: React.FC = () => {
         ? periodStats.monthlyExpense
         : periodStats.yearlyExpense;
 
+  // Ringkasan Arus Kas & Sisa Aman Belanja (berdasarkan bulan dropdown)
+  const formatRupiahShort = (val: number): string => {
+    return "Rp " + val.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".") + ",00";
+  };
+
+  const cashFlowStats = useMemo(() => {
+    let income = 0;
+    let expense = 0;
+    displayTransactions.forEach((t) => {
+      const d = parseTransactionDate(t);
+      if (
+        d.getFullYear() === todayYear &&
+        d.getMonth() === selectedCashFlowMonth
+      ) {
+        const amt =
+          typeof t.numericAmount === "number"
+            ? t.numericAmount
+            : parseAmountToNumber(t.amount);
+        if (t.type === "income") income += amt;
+        else expense += amt;
+      }
+    });
+    return { income, expense };
+  }, [displayTransactions, todayYear, selectedCashFlowMonth]);
+
+  const netCashFlow = cashFlowStats.income - cashFlowStats.expense;
+  const isSurplus = netCashFlow >= 0;
+  const expenseRatio =
+    cashFlowStats.income > 0
+      ? Math.round((cashFlowStats.expense / cashFlowStats.income) * 100)
+      : cashFlowStats.expense > 0
+        ? 100
+        : 0;
+  const totalDaysInSelectedMonth = new Date(
+    todayYear,
+    selectedCashFlowMonth + 1,
+    0,
+  ).getDate();
+  const isPastCashFlowMonth = selectedCashFlowMonth < todayMonth;
+  const remainingDays =
+    selectedCashFlowMonth === todayMonth
+      ? Math.max(1, totalDaysInSelectedMonth - todayDay + 1)
+      : selectedCashFlowMonth > todayMonth
+        ? totalDaysInSelectedMonth
+        : 1;
+  const remainingMonthlyBudget = Math.max(
+    0,
+    financeData.monthlyBudget - cashFlowStats.expense,
+  );
+  const safeDailySpend =
+    financeData.monthlyBudget > 0 && !isPastCashFlowMonth
+      ? Math.floor(remainingMonthlyBudget / remainingDays)
+      : 0;
+
   return (
     <View style={styles.rootContainer}>
       <StatusBar
@@ -350,20 +412,19 @@ export const HomeScreen: React.FC = () => {
             onPressDropdown={() => setIsPeriodModalVisible(true)}
           />
 
-          {/* Financial Summary: Pemasukan & Pengeluaran disesuaikan dengan periode */}
-          <FinanceSummary
-            incomeAmount={activeSummaryIncome}
-            expenseAmount={activeSummaryExpense}
-            monthName={activeSummaryPeriodLabel}
-            onPressIncome={() => router.push("/income" as any)}
-            onPressExpense={() => router.push("/expense" as any)}
+          {/* Schedule Section dengan Waktu Real-Time Sinkron */}
+          <ScheduleSection
+            currentDateText={`${formattedSelectedDate} • ${currentTimeStr}`}
+            items={filteredSchedules.slice(0, 4)}
+            onToggleComplete={toggleCompleteSchedule}
+            onPressDateDropdown={() => router.push("/schedule" as any)}
           />
 
-          {/* Riwayat Transaksi Terkini Section */}
-          <View style={styles.recentTransactionsSection}>
+          {/* Jurnal Harian Section (menggantikan Riwayat Transaksi) */}
+          <View style={styles.cashFlowCard}>
             <View style={styles.sectionHeaderRow}>
               <View style={styles.sectionTitleWithBadge}>
-                <Text style={styles.sectionTitle}>Riwayat Transaksi</Text>
+                <Text style={styles.sectionTitle}>Jurnal Harian</Text>
                 <View style={styles.transCountBadge}>
                   <Text style={styles.transCountText}>
                     {displayTransactions.length}
@@ -371,32 +432,22 @@ export const HomeScreen: React.FC = () => {
                 </View>
               </View>
               <Pressable
-                onPress={() => {
-                  Alert.alert(
-                    "Pilih Mutasi Transaksi",
-                    "Buka rincian riwayat transaksi:",
-                    [
-                      {
-                        text: "Pemasukkan",
-                        onPress: () => router.push("/income" as any),
-                      },
-                      {
-                        text: "Pengeluaran",
-                        onPress: () => router.push("/expense" as any),
-                      },
-                      {
-                        text: "Catat Transaksi",
-                        onPress: () => router.push("/finance" as any),
-                      },
-                      { text: "Batal", style: "cancel" },
-                    ],
-                  );
-                }}
-                hitSlop={8}
-              ></Pressable>
+                style={styles.monthDropdownBtn}
+                onPress={() => setIsCashFlowMonthModalVisible(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Pilih bulan jurnal harian"
+              >
+                <Text style={styles.monthDropdownText}>
+                  {MONTH_NAMES_ID[selectedCashFlowMonth]} {todayYear}
+                </Text>
+                <Ionicons
+                  name="chevron-down"
+                  size={14}
+                  color={Colors.primary}
+                />
+              </Pressable>
             </View>
 
-            {/* 1. Indikator Loading: Saat proses fetch sedang berjalan (loading === true) */}
             {loading && displayTransactions.length === 0 ? (
               <View style={styles.loadingCard}>
                 <ActivityIndicator size="small" color={Colors.primary} />
@@ -408,7 +459,6 @@ export const HomeScreen: React.FC = () => {
                 </Text>
               </View>
             ) : error !== null ? (
-              /* 2. Pesan Error / Offline & Tombol Retry: Jika terjadi kegagalan (Task 2 & 3) */
               <View
                 style={[
                   styles.errorTransCard,
@@ -448,7 +498,6 @@ export const HomeScreen: React.FC = () => {
                       ? `Terjadi kesalahan respon server (${error}). Periksa koneksi backend atau coba kembali.`
                       : error}
                 </Text>
-                {/* 3. Fungsi Retry: Tombol Coba Lagi memicu kembali pemanggil API */}
                 <Pressable
                   style={({ pressed }) => [
                     styles.retryButton,
@@ -467,45 +516,177 @@ export const HomeScreen: React.FC = () => {
                   <Text style={styles.retryButtonText}>Coba Lagi</Text>
                 </Pressable>
               </View>
-            ) : displayTransactions.length > 0 ? (
-              /* 4. Tampilan Data Sukses: List Transaksi Terbaru DTO */
-              displayTransactions.slice(0, 3).map((item, index) => (
-                <TransactionItemCard
-                  key={`${item.id}-${index}`}
-                  title={item.title}
-                  note={item.note}
-                  date={item.date}
-                  amount={item.amount}
-                  balance={item.balance}
-                  type={item.type}
-                  onPress={() => {
-                    if (item.type === "income") {
-                      router.push("/income" as any);
-                    } else {
-                      router.push("/expense" as any);
-                    }
-                  }}
-                />
-              ))
             ) : (
-              /* 5. Tampilan Kosong (tidak ada catatan transaksi) */
-              <View style={styles.emptyTransCard}>
-                <Text style={styles.emptyTransText}>
-                  Belum ada catatan transaksi. Catat melalui menu Keuangan.
-                </Text>
-              </View>
+              <CashFlowJournalCalendar
+                year={todayYear}
+                month={selectedCashFlowMonth}
+                transactions={displayTransactions}
+              />
             )}
           </View>
 
-          {/* Schedule Section dengan Waktu Real-Time Sinkron */}
-          <ScheduleSection
-            currentDateText={`${formattedSelectedDate} • ${currentTimeStr}`}
-            items={filteredSchedules.slice(0, 4)}
-            onToggleComplete={toggleCompleteSchedule}
-            onPressDateDropdown={() => router.push("/schedule" as any)}
-          />
+          {/* Ringkasan Arus Kas & Sisa Aman Belanja (Paling Bawah, mengikuti bulan Jurnal Harian) */}
+          <View style={styles.cashFlowCard}>
+            <View style={styles.cashFlowHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cashFlowTitle}>
+                  Ringkasan Arus Kas ({MONTH_NAMES_ID[selectedCashFlowMonth]}{" "}
+                  {todayYear})
+                </Text>
+                <Text style={styles.cashFlowSub}>
+                  Selisih pemasukan terhadap pengeluaran & batas aman harian
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.netCashFlowBox}>
+              <View style={styles.netCashFlowTopRow}>
+                <Text style={styles.netCashFlowLabel}>
+                  Selisih Bersih ({MONTH_NAMES_ID[selectedCashFlowMonth]})
+                </Text>
+                <View
+                  style={[
+                    styles.cashFlowBadge,
+                    { backgroundColor: isSurplus ? "#DCFCE7" : "#FEE2E2" },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.cashFlowBadgeText,
+                      { color: isSurplus ? "#16A34A" : "#DC2626" },
+                    ]}
+                  >
+                    {isSurplus ? "Surplus" : "Defisit"}
+                  </Text>
+                </View>
+              </View>
+              <Text
+                style={[
+                  styles.netCashFlowValue,
+                  { color: isSurplus ? "#1E8449" : "#C0392B" },
+                ]}
+              >
+                {isSurplus ? "+" : "-"}{" "}
+                {formatRupiahShort(Math.abs(netCashFlow))}
+              </Text>
+              <Text style={styles.netCashFlowHint}>
+                Pemasukan: {formatRupiahShort(cashFlowStats.income)} • Rasio
+                pengeluaran: {expenseRatio}%
+              </Text>
+            </View>
+
+            <View style={styles.safeSpendRow}>
+              <View style={styles.safeSpendCard}>
+                <View style={styles.safeSpendHeader}>
+                  <Ionicons
+                    name="wallet-outline"
+                    size={16}
+                    color={Colors.primary}
+                  />
+                  <Text style={styles.safeSpendLabel}>Sisa Budget Bulanan</Text>
+                </View>
+                <Text style={styles.safeSpendValue}>
+                  {financeData.monthlyBudget > 0
+                    ? formatRupiahShort(remainingMonthlyBudget)
+                    : "Belum diatur"}
+                </Text>
+                <Text style={styles.safeSpendSub}>
+                  {financeData.monthlyBudget > 0
+                    ? cashFlowStats.expense > financeData.monthlyBudget
+                      ? "Melebihi batas bulanan"
+                      : `Dari batas ${formatRupiahShort(financeData.monthlyBudget)}`
+                    : "Atur di halaman Keuangan"}
+                </Text>
+              </View>
+
+              <View style={styles.safeSpendCard}>
+                <View style={styles.safeSpendHeader}>
+                  <Ionicons
+                    name="shield-checkmark-outline"
+                    size={16}
+                    color="#1E8449"
+                  />
+                  <Text style={styles.safeSpendLabel}>Aman Belanja / Hari</Text>
+                </View>
+                <Text style={[styles.safeSpendValue, { color: "#1E8449" }]}>
+                  {financeData.monthlyBudget > 0 && !isPastCashFlowMonth
+                    ? formatRupiahShort(safeDailySpend)
+                    : "-"}
+                </Text>
+                <Text style={styles.safeSpendSub}>
+                  {financeData.monthlyBudget <= 0
+                    ? "Butuh target bulanan"
+                    : isPastCashFlowMonth
+                      ? "Bulan telah berakhir"
+                      : `Untuk ${remainingDays} hari tersisa`}
+                </Text>
+              </View>
+            </View>
+          </View>
         </ScrollView>
       )}
+
+      {/* Modal Pilih Bulan untuk Ringkasan Arus Kas */}
+      <Modal
+        visible={isCashFlowMonthModalVisible}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setIsCashFlowMonthModalVisible(false)}
+      >
+        <TouchableWithoutFeedback
+          onPress={() => setIsCashFlowMonthModalVisible(false)}
+        >
+          <View style={styles.modalBackdrop}>
+            <TouchableWithoutFeedback onPress={(e) => e.stopPropagation()}>
+              <View style={styles.periodModalContent}>
+                <View style={styles.periodModalHeader}>
+                  <Text style={styles.periodModalTitle}>
+                    Pilih Bulan Arus Kas ({todayYear})
+                  </Text>
+                  <Text style={styles.periodModalSubtitle}>
+                    Tampilkan selisih pemasukan & pengeluaran per bulan
+                  </Text>
+                </View>
+
+                <View style={styles.monthGrid}>
+                  {MONTH_NAMES_ID.map((mName, idx) => {
+                    const isSelected = selectedCashFlowMonth === idx;
+                    return (
+                      <Pressable
+                        key={mName}
+                        style={[
+                          styles.monthGridChip,
+                          isSelected && styles.monthGridChipSelected,
+                        ]}
+                        onPress={() => {
+                          setSelectedCashFlowMonth(idx);
+                          setIsCashFlowMonthModalVisible(false);
+                        }}
+                      >
+                        <Text
+                          style={[
+                            styles.monthGridChipText,
+                            isSelected && styles.monthGridChipTextSelected,
+                          ]}
+                        >
+                          {mName}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <Pressable
+                  style={styles.closePeriodBtn}
+                  onPress={() => setIsCashFlowMonthModalVisible(false)}
+                >
+                  <Text style={styles.closePeriodBtnText}>Tutup</Text>
+                </Pressable>
+              </View>
+            </TouchableWithoutFeedback>
+          </View>
+        </TouchableWithoutFeedback>
+      </Modal>
 
       {/* Modal / Action Sheet: Filter Multi-Periode Pengeluaran (Point 5) */}
       <Modal
@@ -935,6 +1116,149 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 6,
     borderRadius: BorderRadius.round,
+  },
+  cashFlowCard: {
+    backgroundColor: Colors.white,
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.md,
+    marginBottom: Spacing.md,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.05,
+    shadowRadius: 3,
+    elevation: 2,
+  },
+  cashFlowHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    marginBottom: Spacing.sm + 2,
+    gap: 8,
+  },
+  cashFlowTitle: {
+    fontSize: 14.5,
+    fontWeight: "700",
+    color: Colors.textPrimary,
+  },
+  cashFlowSub: {
+    fontSize: 11.5,
+    color: "#64748B",
+    marginTop: 2,
+  },
+  monthDropdownBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: "#E0F2F1",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: BorderRadius.round,
+  },
+  monthDropdownText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: Colors.primary,
+  },
+  monthGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginBottom: Spacing.md,
+  },
+  monthGridChip: {
+    width: "31%",
+    paddingVertical: 10,
+    borderRadius: BorderRadius.md,
+    backgroundColor: "#F4F8F8",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    alignItems: "center",
+  },
+  monthGridChipSelected: {
+    backgroundColor: Colors.primary,
+    borderColor: Colors.primary,
+  },
+  monthGridChipText: {
+    fontSize: 12.5,
+    fontWeight: "600",
+    color: Colors.textPrimary,
+  },
+  monthGridChipTextSelected: {
+    color: Colors.white,
+  },
+  netCashFlowTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 4,
+  },
+  cashFlowBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.round,
+  },
+  cashFlowBadgeText: {
+    fontSize: 11.5,
+    fontWeight: "700",
+  },
+  netCashFlowBox: {
+    backgroundColor: "#F8FAFB",
+    borderRadius: BorderRadius.md,
+    padding: Spacing.md,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    marginBottom: Spacing.sm + 2,
+  },
+  netCashFlowLabel: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#64748B",
+    marginBottom: 4,
+  },
+  netCashFlowValue: {
+    fontSize: 17,
+    fontWeight: "800",
+    marginBottom: 4,
+  },
+  netCashFlowHint: {
+    fontSize: 11.5,
+    color: "#526569",
+  },
+  safeSpendRow: {
+    flexDirection: "row",
+    gap: Spacing.sm,
+  },
+  safeSpendCard: {
+    flex: 1,
+    backgroundColor: "#F4F8F8",
+    borderRadius: BorderRadius.md,
+    padding: Spacing.sm + 2,
+    borderWidth: 1,
+    borderColor: "#DCE7E8",
+  },
+  safeSpendHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    marginBottom: 6,
+  },
+  safeSpendLabel: {
+    fontSize: 11.5,
+    fontWeight: "700",
+    color: Colors.textPrimary,
+    flexShrink: 1,
+  },
+  safeSpendValue: {
+    fontSize: 13.5,
+    fontWeight: "800",
+    color: Colors.primary,
+    marginBottom: 3,
+  },
+  safeSpendSub: {
+    fontSize: 10.5,
+    color: "#64748B",
   },
 });
 

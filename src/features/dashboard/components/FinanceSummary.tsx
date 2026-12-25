@@ -51,9 +51,7 @@ const FinanceSummaryComponent: React.FC<FinanceSummaryProps> = ({
             style={styles.chevron}
           />
         </View>
-        <Text style={[styles.label, styles.incomeText]}>
-          Pemasukkan ({monthName})
-        </Text>
+        <Text style={[styles.label, styles.incomeText]}>Pemasukan</Text>
       </Pressable>
 
       {/* Pengeluaran Card */}
@@ -81,9 +79,7 @@ const FinanceSummaryComponent: React.FC<FinanceSummaryProps> = ({
             style={styles.chevron}
           />
         </View>
-        <Text style={[styles.label, styles.expenseText]}>
-          Pengeluaran ({monthName})
-        </Text>
+        <Text style={[styles.label, styles.expenseText]}>Pengeluaran</Text>
       </Pressable>
     </View>
   );

@@ -711,6 +711,11 @@ export async function insertSupabaseTransaction(
   }
 }
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const isValidUuid = (value: string): boolean => UUID_REGEX.test(value.trim());
+
 /**
  * 3. Delete Data (DELETE) Transaksi dari Supabase:
  * Menghapus transaksi sesuai user_id pemiliknya.
@@ -720,6 +725,9 @@ export async function deleteSupabaseTransaction(
   userId?: string
 ): Promise<void> {
   try {
+    if (!isValidUuid(transactionId)) {
+      return;
+    }
     let query = supabase.from("transactions").delete().eq("id", transactionId);
 
     if (userId) {
@@ -733,6 +741,56 @@ export async function deleteSupabaseTransaction(
     }
   } catch (err: any) {
     console.error("[apiService] Gagal deleteSupabaseTransaction:", err);
+    throw err;
+  }
+}
+
+/**
+ * 3b. Update Data (UPDATE) Transaksi di Supabase:
+ * Memperbarui data transaksi sesuai id dan user_id pemiliknya.
+ */
+export async function updateSupabaseTransaction(
+  transactionId: string,
+  payload: {
+    title?: string;
+    amount?: number;
+    category?: string;
+    date?: string;
+    note?: string;
+    balance?: string;
+  },
+  userId?: string
+): Promise<void> {
+  try {
+    if (!isValidUuid(transactionId)) {
+      return;
+    }
+    const updateFields: Record<string, any> = {};
+    if (payload.title !== undefined) updateFields.title = payload.title.trim();
+    if (payload.amount !== undefined) updateFields.amount = payload.amount;
+    if (payload.category !== undefined) updateFields.category = payload.category;
+    if (payload.date !== undefined) updateFields.date = payload.date;
+    if (payload.note !== undefined) updateFields.note = payload.note;
+    if (payload.balance !== undefined) updateFields.balance = payload.balance;
+
+    if (Object.keys(updateFields).length === 0) return;
+
+    let query = supabase
+      .from("transactions")
+      .update(updateFields)
+      .eq("id", transactionId);
+
+    if (userId) {
+      query = query.eq("user_id", userId);
+    }
+
+    const { error } = await query;
+    if (error) {
+      console.error("[apiService] Supabase UPDATE transaction error:", error.message);
+      throw new Error(error.message);
+    }
+  } catch (err: any) {
+    console.error("[apiService] Gagal updateSupabaseTransaction:", err);
     throw err;
   }
 }
@@ -910,6 +968,7 @@ export const apiService = {
   isNetworkError,
   fetchSupabaseTransactions,
   insertSupabaseTransaction,
+  updateSupabaseTransaction,
   deleteSupabaseTransaction,
   fetchSupabaseActivities,
   insertSupabaseActivity,

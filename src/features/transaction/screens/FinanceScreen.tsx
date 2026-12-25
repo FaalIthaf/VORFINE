@@ -7,6 +7,12 @@ import { MONTH_SHORT_ID } from "@/utils/dateUtils";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
+import {
+  CategoryPickerField,
+  EXPENSE_CATEGORIES,
+  INCOME_CATEGORIES,
+} from "../components/CategoryPickerField";
+import { DatePickerField } from "../components/DatePickerField";
 import { ReceiptPhotoField } from "../components/ReceiptPhotoField";
 import {
   Alert,
@@ -36,6 +42,9 @@ export const FinanceScreen: React.FC = () => {
 
   // 7. New Transaction Form State (default: Pemasukan on left, Pengeluaran on right)
   const [transType, setTransType] = useState<"income" | "expense">("income");
+  const [transCategory, setTransCategory] = useState<string>(
+    INCOME_CATEGORIES[0],
+  );
   const [transTitle, setTransTitle] = useState("");
   const [transAmount, setTransAmount] = useState("");
   const [transReceiptUri, setTransReceiptUri] = useState<string | null>(null);
@@ -73,6 +82,12 @@ export const FinanceScreen: React.FC = () => {
 
   const formatRupiah = (val: number): string => {
     return "Rp " + val.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".") + ",00";
+  };
+
+  const formatThousandsInput = (raw: string): string => {
+    const digits = raw.replace(/[^0-9]/g, "");
+    if (!digits) return "";
+    return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
   };
 
   // Calculations for Daily Budget Alert System
@@ -128,6 +143,7 @@ export const FinanceScreen: React.FC = () => {
       note: transType === "income" ? "Pemasukan" : "Pengeluaran",
       amount: amountNum,
       type: transType,
+      category: transCategory,
       date: transDate.trim() || undefined,
       receiptUri: transReceiptUri || undefined,
     });
@@ -315,9 +331,15 @@ export const FinanceScreen: React.FC = () => {
             <Pressable
               style={styles.editBudgetButton}
               onPress={() => {
-                setTempDailyBudget(financeData.dailyBudget.toString());
-                setTempMonthlyBudget(financeData.monthlyBudget.toString());
-                setTempYearlyBudget((financeData.yearlyBudget || 0).toString());
+                setTempDailyBudget(
+                  formatThousandsInput(financeData.dailyBudget.toString()),
+                );
+                setTempMonthlyBudget(
+                  formatThousandsInput(financeData.monthlyBudget.toString()),
+                );
+                setTempYearlyBudget(
+                  formatThousandsInput((financeData.yearlyBudget || 0).toString()),
+                );
                 setIsEditingBudget(!isEditingBudget);
               }}
             >
@@ -334,8 +356,10 @@ export const FinanceScreen: React.FC = () => {
                 style={styles.formInput}
                 keyboardType="numeric"
                 value={tempDailyBudget}
-                onChangeText={setTempDailyBudget}
-                placeholder="Contoh: 100000"
+                onChangeText={(val) =>
+                  setTempDailyBudget(formatThousandsInput(val))
+                }
+                placeholder="Contoh: 100.000"
                 placeholderTextColor="#98A2B3"
               />
 
@@ -344,8 +368,10 @@ export const FinanceScreen: React.FC = () => {
                 style={styles.formInput}
                 keyboardType="numeric"
                 value={tempMonthlyBudget}
-                onChangeText={setTempMonthlyBudget}
-                placeholder="Contoh: 3000000"
+                onChangeText={(val) =>
+                  setTempMonthlyBudget(formatThousandsInput(val))
+                }
+                placeholder="Contoh: 3.000.000"
                 placeholderTextColor="#98A2B3"
               />
 
@@ -354,8 +380,10 @@ export const FinanceScreen: React.FC = () => {
                 style={styles.formInput}
                 keyboardType="numeric"
                 value={tempYearlyBudget}
-                onChangeText={setTempYearlyBudget}
-                placeholder="Contoh: 36000000"
+                onChangeText={(val) =>
+                  setTempYearlyBudget(formatThousandsInput(val))
+                }
+                placeholder="Contoh: 36.000.000"
                 placeholderTextColor="#98A2B3"
               />
 
@@ -503,7 +531,10 @@ export const FinanceScreen: React.FC = () => {
                 styles.typeSwitchBtn,
                 transType === "income" && styles.typeSwitchBtnActiveIncome,
               ]}
-              onPress={() => setTransType("income")}
+              onPress={() => {
+                setTransType("income");
+                setTransCategory(INCOME_CATEGORIES[0]);
+              }}
             >
               <Ionicons
                 name="arrow-up-circle"
@@ -526,7 +557,10 @@ export const FinanceScreen: React.FC = () => {
                 styles.typeSwitchBtn,
                 transType === "expense" && styles.typeSwitchBtnActiveExpense,
               ]}
-              onPress={() => setTransType("expense")}
+              onPress={() => {
+                setTransType("expense");
+                setTransCategory(EXPENSE_CATEGORIES[0]);
+              }}
             >
               <Ionicons
                 name="arrow-down-circle"
@@ -544,111 +578,24 @@ export const FinanceScreen: React.FC = () => {
             </Pressable>
           </View>
 
-          {/* Form Fields: Tanggal, Nominal, Deskripsi */}
-          <View style={styles.formGroup}>
-            <View
-              style={{
-                flexDirection: "row",
-                justifyContent: "space-between",
-                alignItems: "center",
-                marginBottom: Spacing.xs,
-              }}
-            >
-              <Text style={styles.inputLabel}>Tanggal Transaksi</Text>
-              <Text style={{ fontSize: 11, color: "#8B9DA0" }}>
-                Format: Tanggal Bulan Tahun
-              </Text>
-            </View>
-            <TextInput
-              style={styles.formInput}
-              placeholder="Contoh: 28 Sep 2026"
-              placeholderTextColor="#98A2B3"
-              value={transDate}
-              onChangeText={setTransDate}
-            />
-            <View style={{ flexDirection: "row", gap: 8, marginTop: 6 }}>
-              <Pressable
-                style={{
-                  paddingVertical: 5,
-                  paddingHorizontal: 12,
-                  borderRadius: 14,
-                  backgroundColor: "#F0F4F5",
-                }}
-                onPress={() => {
-                  const now = new Date();
-                  setTransDate(
-                    `${now.getDate()} ${MONTH_SHORT_ID[now.getMonth()]} ${now.getFullYear()}`,
-                  );
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 11.5,
-                    color: Colors.primary,
-                    fontWeight: "600",
-                  }}
-                >
-                  Hari Ini
-                </Text>
-              </Pressable>
-              <Pressable
-                style={{
-                  paddingVertical: 5,
-                  paddingHorizontal: 12,
-                  borderRadius: 14,
-                  backgroundColor: "#F0F4F5",
-                }}
-                onPress={() => {
-                  const yesterday = new Date();
-                  yesterday.setDate(yesterday.getDate() - 1);
-                  setTransDate(
-                    `${yesterday.getDate()} ${MONTH_SHORT_ID[yesterday.getMonth()]} ${yesterday.getFullYear()}`,
-                  );
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 11.5,
-                    color: Colors.primary,
-                    fontWeight: "600",
-                  }}
-                >
-                  Kemarin
-                </Text>
-              </Pressable>
-              <Pressable
-                style={{
-                  paddingVertical: 5,
-                  paddingHorizontal: 12,
-                  borderRadius: 14,
-                  backgroundColor: "#F0F4F5",
-                }}
-                onPress={() => {
-                  setTransDate("28 Sep 2026");
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 11.5,
-                    color: Colors.primary,
-                    fontWeight: "600",
-                  }}
-                >
-                  28 Sep 2026
-                </Text>
-              </Pressable>
-            </View>
-          </View>
+          {/* Form Fields: Kategori, Tanggal, Nominal, Deskripsi */}
+          <CategoryPickerField
+            type={transType}
+            value={transCategory}
+            onChange={setTransCategory}
+          />
+
+          <DatePickerField value={transDate} onChange={setTransDate} />
 
           <View style={styles.formGroup}>
             <Text style={styles.inputLabel}>Nominal (Rp)</Text>
             <TextInput
               style={styles.formInput}
-              placeholder="Contoh: 50000"
+              placeholder="Contoh: 50.000"
               placeholderTextColor="#98A2B3"
               keyboardType="numeric"
               value={transAmount}
-              onChangeText={setTransAmount}
+              onChangeText={(val) => setTransAmount(formatThousandsInput(val))}
             />
           </View>
 

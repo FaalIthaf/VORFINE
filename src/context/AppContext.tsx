@@ -23,7 +23,7 @@ import {
   sortSchedulesByTime,
   sortSchedulesChronologically,
 } from "../utils/scheduleUtils";
-import { parseTransactionDate } from "../utils/dateUtils";
+import { parseAmountToNumber, parseTransactionDate } from "../utils/dateUtils";
 import { endPerfTimer, startPerfTimer } from "../utils/perfMonitor";
 
 import { getAccountStorageKey, loadData, saveData, STORAGE_KEYS } from "../utils/storage";
@@ -46,6 +46,7 @@ import {
   showImmediateNotification,
   subscribeNotificationReceived,
   updateSupabaseActivityStatus,
+  updateSupabaseTransaction,
 } from "@/services";
 export interface AppContextType {
   // Real-time Time & Synchronization
@@ -68,10 +69,22 @@ export interface AppContextType {
     note?: string;
     amount: number;
     type: TransactionType;
+    category?: string;
     date?: string;
     rawDate?: string;
     receiptUri?: string;
   }) => void;
+  updateTransaction: (
+    id: string,
+    updated: {
+      title?: string;
+      note?: string;
+      amount?: number;
+      category?: string;
+      date?: string;
+      receiptUri?: string | null;
+    },
+  ) => void;
   deleteTransaction: (id: string) => void;
   capturedReceiptUri: string | null;
   setCapturedReceiptUri: (uri: string | null) => void;
@@ -824,6 +837,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
       note?: string;
       amount: number;
       type: TransactionType;
+      category?: string;
       date?: string;
       rawDate?: string;
       receiptUri?: string;
@@ -880,14 +894,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
         return nextFinMap;
       });
 
+      const localId = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
       const newItem: TransactionItem = {
-        id: `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
+        id: localId,
         title: item.title,
         note: item.note,
         date: formattedDate,
         amount: formatRupiah(item.amount),
         balance: `Saldo: ${updatedFin.totalBalance.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".")},00`,
         type: item.type,
+        category: item.category,
         rawDate,
         timestamp,
         numericAmount: item.amount,
@@ -912,13 +928,29 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
             note: item.note,
             amount: item.amount,
             type: item.type,
+            category: item.category,
             date: formattedDate,
             balance: newItem.balance,
           },
           user.id
-        ).catch((sbErr) => {
-          console.warn("[AppContext] Supabase INSERT transaction notice:", sbErr);
-        });
+        )
+          .then((inserted) => {
+            if (inserted?.id && inserted.id !== localId) {
+              setTransactionsByProfile((prev) => {
+                const updatedMap = {
+                  ...prev,
+                  [selectedProfileId]: (prev[selectedProfileId] || []).map(
+                    (t) => (t.id === localId ? { ...t, id: inserted.id } : t),
+                  ),
+                };
+                saveData(getAccountKey(STORAGE_KEYS.TRANSACTIONS), updatedMap);
+                return updatedMap;
+              });
+            }
+          })
+          .catch((sbErr) => {
+            console.warn("[AppContext] Supabase INSERT transaction notice:", sbErr);
+          });
       }
 
       // Check tiered budget alert (setiap kenaikan 10%) if it was an expense
@@ -937,8 +969,200 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
     [financeByProfile, selectedProfileId, checkBudgetThresholds, getAccountKey, user?.id],
   );
 
+  const updateTransaction = useCallback(
+    (
+      id: string,
+      updated: {
+        title?: string;
+        note?: string;
+        amount?: number;
+        category?: string;
+        date?: string;
+        receiptUri?: string | null;
+      },
+    ) => {
+      const currentList = transactionsByProfile[selectedProfileId] || [];
+      const oldItem = currentList.find((t) => t.id === id);
+      if (!oldItem) return;
+
+      const oldAmount =
+        oldItem.numericAmount ?? parseAmountToNumber(oldItem.amount);
+      const newAmount =
+        updated.amount !== undefined ? updated.amount : oldAmount;
+      const diff = newAmount - oldAmount;
+
+      const currentFin =
+        financeByProfile[selectedProfileId] ||
+        createDefaultFinanceData(INDONESIAN_MONTHS[new Date().getMonth()]);
+      let updatedFin = { ...currentFin };
+
+      if (diff !== 0) {
+        if (oldItem.type === "income") {
+          updatedFin.totalBalance = Math.max(0, updatedFin.totalBalance + diff);
+          updatedFin.monthlyIncome = Math.max(
+            0,
+            updatedFin.monthlyIncome + diff,
+          );
+        } else {
+          updatedFin.totalBalance = Math.max(0, updatedFin.totalBalance - diff);
+          updatedFin.dailyExpense = Math.max(0, updatedFin.dailyExpense + diff);
+          updatedFin.monthlyExpense = Math.max(
+            0,
+            updatedFin.monthlyExpense + diff,
+          );
+          updatedFin.yearlyExpense = Math.max(
+            0,
+            (updatedFin.yearlyExpense || 0) + diff,
+          );
+        }
+
+        setFinanceByProfile((prev) => {
+          const nextFinMap = {
+            ...prev,
+            [selectedProfileId]: updatedFin,
+          };
+          saveData(getAccountKey(STORAGE_KEYS.FINANCE), nextFinMap);
+          return nextFinMap;
+        });
+      }
+
+      const now = new Date();
+      let formattedDate = oldItem.date;
+      let rawDate = oldItem.rawDate;
+      let timestamp = oldItem.timestamp;
+
+      if (updated.date !== undefined && updated.date.trim() !== "") {
+        const trimmedDate = updated.date.trim();
+        const parsedDate = parseTransactionDate({ date: trimmedDate });
+        rawDate = parsedDate.toISOString();
+        timestamp = parsedDate.getTime();
+        formattedDate =
+          trimmedDate.includes("WIB") || trimmedDate.includes(":")
+            ? trimmedDate
+            : `${trimmedDate}, ${formatPad(now.getHours())}:${formatPad(now.getMinutes())} WIB`;
+      }
+
+      const nextTitle =
+        updated.title !== undefined ? updated.title.trim() : oldItem.title;
+      const nextNote = updated.note !== undefined ? updated.note : oldItem.note;
+      const nextCategory =
+        updated.category !== undefined ? updated.category : oldItem.category;
+      const nextReceiptUri =
+        updated.receiptUri !== undefined
+          ? updated.receiptUri || undefined
+          : oldItem.receiptUri;
+      const nextBalance =
+        diff !== 0
+          ? `Saldo: ${updatedFin.totalBalance.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".")},00`
+          : oldItem.balance;
+
+      setTransactionsByProfile((prev) => {
+        const updatedMap = {
+          ...prev,
+          [selectedProfileId]: (prev[selectedProfileId] || []).map((item) =>
+            item.id === id
+              ? {
+                  ...item,
+                  title: nextTitle,
+                  note: nextNote,
+                  category: nextCategory,
+                  date: formattedDate,
+                  rawDate,
+                  timestamp,
+                  numericAmount: newAmount,
+                  amount: formatRupiah(newAmount),
+                  balance: nextBalance,
+                  receiptUri: nextReceiptUri,
+                }
+              : item,
+          ),
+        };
+        saveData(getAccountKey(STORAGE_KEYS.TRANSACTIONS), updatedMap);
+        return updatedMap;
+      });
+
+      if (user?.id) {
+        updateSupabaseTransaction(
+          id,
+          {
+            title: nextTitle,
+            amount: newAmount,
+            category: nextCategory,
+            date: formattedDate,
+            note: nextNote || "",
+            balance: nextBalance,
+          },
+          user.id,
+        ).catch((sbErr) => {
+          console.warn(
+            "[AppContext] Supabase UPDATE transaction notice:",
+            sbErr,
+          );
+        });
+      }
+
+      if (oldItem.type === "expense" && diff > 0) {
+        checkBudgetThresholds(
+          updatedFin.dailyExpense,
+          updatedFin.monthlyExpense,
+          updatedFin.yearlyExpense || 0,
+          updatedFin.dailyBudget,
+          updatedFin.monthlyBudget,
+          updatedFin.yearlyBudget || 0,
+          selectedProfileId,
+        );
+      }
+    },
+    [
+      transactionsByProfile,
+      financeByProfile,
+      selectedProfileId,
+      checkBudgetThresholds,
+      getAccountKey,
+      user?.id,
+    ],
+  );
+
   const deleteTransaction = useCallback(
     (id: string) => {
+      const targetItem = (transactionsByProfile[selectedProfileId] || []).find(
+        (item) => item.id === id,
+      );
+
+      if (targetItem) {
+        const amt =
+          targetItem.numericAmount ?? parseAmountToNumber(targetItem.amount);
+        const currentFin =
+          financeByProfile[selectedProfileId] ||
+          createDefaultFinanceData(INDONESIAN_MONTHS[new Date().getMonth()]);
+        let updatedFin = { ...currentFin };
+
+        if (targetItem.type === "income") {
+          updatedFin.totalBalance = Math.max(0, updatedFin.totalBalance - amt);
+          updatedFin.monthlyIncome = Math.max(0, updatedFin.monthlyIncome - amt);
+        } else {
+          updatedFin.totalBalance += amt;
+          updatedFin.dailyExpense = Math.max(0, updatedFin.dailyExpense - amt);
+          updatedFin.monthlyExpense = Math.max(
+            0,
+            updatedFin.monthlyExpense - amt,
+          );
+          updatedFin.yearlyExpense = Math.max(
+            0,
+            (updatedFin.yearlyExpense || 0) - amt,
+          );
+        }
+
+        setFinanceByProfile((prev) => {
+          const nextFinMap = {
+            ...prev,
+            [selectedProfileId]: updatedFin,
+          };
+          saveData(getAccountKey(STORAGE_KEYS.FINANCE), nextFinMap);
+          return nextFinMap;
+        });
+      }
+
       setTransactionsByProfile((prev) => {
         const updated = {
           ...prev,
@@ -957,7 +1181,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
         });
       }
     },
-    [selectedProfileId, getAccountKey, user?.id],
+    [
+      transactionsByProfile,
+      financeByProfile,
+      selectedProfileId,
+      getAccountKey,
+      user?.id,
+    ],
   );
 
   // Helper internal: jadwalkan notifikasi perangkat (expo-notifications / Web fallback)
@@ -1546,6 +1776,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
       updateFinanceData,
       transactions: activeTransactions,
       addTransaction,
+      updateTransaction,
       deleteTransaction,
       capturedReceiptUri,
       setCapturedReceiptUri,
@@ -1593,6 +1824,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
       updateFinanceData,
       activeTransactions,
       addTransaction,
+      updateTransaction,
       deleteTransaction,
       capturedReceiptUri,
       activeNotifications,

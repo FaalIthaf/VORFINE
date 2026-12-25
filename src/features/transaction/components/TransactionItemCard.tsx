@@ -11,8 +11,11 @@ export interface TransactionItemCardProps {
   amount: string;
   balance: string;
   type: TransactionType;
+  category?: string;
   receiptUri?: string;
   onPress?: () => void;
+  onEdit?: () => void;
+  onDelete?: () => void;
 }
 
 const TransactionItemCardComponent: React.FC<TransactionItemCardProps> = ({
@@ -22,8 +25,11 @@ const TransactionItemCardComponent: React.FC<TransactionItemCardProps> = ({
   amount,
   balance,
   type,
+  category,
   receiptUri,
   onPress,
+  onEdit,
+  onDelete,
 }) => {
   const isIncome = type === "income";
   const balanceDisplay = balance.startsWith("Saldo:")
@@ -31,56 +37,103 @@ const TransactionItemCardComponent: React.FC<TransactionItemCardProps> = ({
     : `Saldo: ${balance}`;
 
   return (
-    <Pressable
-      style={({ pressed }) => [
-        styles.cardContainer,
-        pressed && styles.cardPressed,
-      ]}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`${title}, ${note ? note + ", " : ""}${date}, ${amount}, ${balanceDisplay}`}
-    >
-      {/* Left Column: Info Transaksi */}
-      <View style={styles.leftColumn}>
-        <Text style={styles.titleText} numberOfLines={1}>
-          {title}
-        </Text>
-        {note ? (
-          <Text style={styles.noteText} numberOfLines={1}>
-            {note}
+    <View style={styles.cardContainer}>
+      <Pressable
+        style={({ pressed }) => [
+          styles.mainTouchable,
+          pressed && styles.cardPressed,
+        ]}
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={`${title}, ${note ? note + ", " : ""}${date}, ${amount}, ${balanceDisplay}`}
+      >
+        {/* Left Column: Info Transaksi */}
+        <View style={styles.leftColumn}>
+          <Text style={styles.titleText} numberOfLines={1}>
+            {title}
           </Text>
-        ) : null}
-        <Text style={styles.dateText}>{date}</Text>
-        {receiptUri ? (
-          <View style={styles.receiptBadge}>
-            <Ionicons name="camera" size={11} color={Colors.primary} />
-            <Text style={styles.receiptBadgeText}>Ada Bukti Foto</Text>
+          {note ? (
+            <Text style={styles.noteText} numberOfLines={1}>
+              {note}
+            </Text>
+          ) : null}
+          <Text style={styles.dateText}>{date}</Text>
+          <View style={styles.badgesRow}>
+            {category ? (
+              <View style={styles.categoryBadge}>
+                <Text style={styles.categoryBadgeText}>{category}</Text>
+              </View>
+            ) : null}
+            {receiptUri ? (
+              <View style={styles.receiptBadge}>
+                <Ionicons name="camera" size={11} color={Colors.primary} />
+                <Text style={styles.receiptBadgeText}>Ada Bukti Foto</Text>
+              </View>
+            ) : null}
           </View>
-        ) : null}
-      </View>
+        </View>
 
-      {/* Right Column: Nominal & Saldo */}
-      <View style={styles.rightColumn}>
-        <Text style={styles.amountText} numberOfLines={1}>
-          {amount}
-        </Text>
-        <View
-          style={[
-            styles.balanceBadge,
-            isIncome ? styles.incomeBadge : styles.expenseBadge,
-          ]}
-        >
-          <Text
+        {/* Nominal & Saldo */}
+        <View style={styles.rightColumn}>
+          <Text style={styles.amountText} numberOfLines={1}>
+            {amount}
+          </Text>
+          <View
             style={[
-              styles.balanceText,
-              isIncome ? styles.incomeBadgeText : styles.expenseBadgeText,
+              styles.balanceBadge,
+              isIncome ? styles.incomeBadge : styles.expenseBadge,
             ]}
           >
-            {balanceDisplay}
-          </Text>
+            <Text
+              style={[
+                styles.balanceText,
+                isIncome ? styles.incomeBadgeText : styles.expenseBadgeText,
+              ]}
+            >
+              {balanceDisplay}
+            </Text>
+          </View>
         </View>
-      </View>
-    </Pressable>
+      </Pressable>
+
+      {/* Sibling Action Buttons (Edit & Delete) - tidak nested di dalam button utama */}
+      {onEdit || onDelete ? (
+        <View style={styles.actionButtonsCol}>
+          {onEdit ? (
+            <Pressable
+              style={({ pressed }) => [
+                styles.editIconBtn,
+                pressed && { opacity: 0.7 },
+              ]}
+              onPress={onEdit}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel={`Edit ${title}`}
+            >
+              <Ionicons
+                name="create-outline"
+                size={17}
+                color={Colors.primary}
+              />
+            </Pressable>
+          ) : null}
+          {onDelete ? (
+            <Pressable
+              style={({ pressed }) => [
+                styles.deleteIconBtn,
+                pressed && { opacity: 0.7 },
+              ]}
+              onPress={onDelete}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel={`Hapus ${title}`}
+            >
+              <Ionicons name="trash-outline" size={17} color="#C0392B" />
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
   );
 };
 
@@ -104,9 +157,14 @@ const styles = StyleSheet.create({
     shadowRadius: 3,
     elevation: 2,
   },
+  mainTouchable: {
+    flex: 1,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
   cardPressed: {
     opacity: 0.85,
-    transform: [{ scale: 0.99 }],
   },
   leftColumn: {
     flex: 1,
@@ -125,11 +183,28 @@ const styles = StyleSheet.create({
     color: "#4A5B60",
     marginTop: 2,
   },
+  badgesRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 4,
+  },
+  categoryBadge: {
+    backgroundColor: "#F1F5F9",
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  categoryBadgeText: {
+    fontSize: 10.5,
+    fontWeight: "600",
+    color: "#334155",
+  },
   receiptBadge: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    marginTop: 4,
     alignSelf: "flex-start",
     backgroundColor: "#E0F2F1",
     paddingHorizontal: 7,
@@ -140,6 +215,28 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     fontWeight: "600",
     color: Colors.primary,
+  },
+  actionButtonsCol: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginLeft: 8,
+  },
+  editIconBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: "#F0F4F5",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  deleteIconBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: "#FEE2E2",
+    justifyContent: "center",
+    alignItems: "center",
   },
   dateText: {
     fontSize: 11,

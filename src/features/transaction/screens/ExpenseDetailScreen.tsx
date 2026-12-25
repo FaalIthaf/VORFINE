@@ -31,6 +31,17 @@ import {
 } from "react-native";
 import { DetailHeader } from "../components/DetailHeader";
 import { DetailSummaryCard } from "../components/DetailSummaryCard";
+import {
+  CategoryBreakdownCard,
+  CategoryPickerField,
+  EXPENSE_CATEGORIES,
+  exportTransactionsCsv,
+  formatThousandsInput,
+} from "../components/CategoryPickerField";
+import {
+  DatePickerField,
+  DeleteTransactionModal,
+} from "../components/DatePickerField";
 import { PeriodFilter } from "../components/PeriodFilter";
 import {
   ReceiptPhotoField,
@@ -45,6 +56,8 @@ export const ExpenseDetailScreen: React.FC = () => {
   const {
     transactions,
     addTransaction,
+    updateTransaction,
+    deleteTransaction,
     financeData,
     capturedReceiptUri,
     setCapturedReceiptUri,
@@ -78,14 +91,19 @@ export const ExpenseDetailScreen: React.FC = () => {
     };
   });
 
-  // Modal Tambah Pengeluaran
+  // Modal Tambah / Edit Pengeluaran
   const [isAddModalVisible, setIsAddModalVisible] = useState<boolean>(false);
+  const [editingTransaction, setEditingTransaction] =
+    useState<TransactionItem | null>(null);
   const [newTitle, setNewTitle] = useState<string>("");
   const [newAmount, setNewAmount] = useState<string>("");
+  const [newCategory, setNewCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
   const [newNote, setNewNote] = useState<string>("");
   const [newDate, setNewDate] = useState<string>("");
   const [newReceiptUri, setNewReceiptUri] = useState<string | null>(null);
   const [previewReceiptItem, setPreviewReceiptItem] =
+    useState<TransactionItem | null>(null);
+  const [transactionToDelete, setTransactionToDelete] =
     useState<TransactionItem | null>(null);
   const waitingForCameraRef = useRef<boolean>(false);
 
@@ -99,6 +117,12 @@ export const ExpenseDetailScreen: React.FC = () => {
   }, [capturedReceiptUri, setCapturedReceiptUri]);
 
   const openAddModal = () => {
+    setEditingTransaction(null);
+    setNewTitle("");
+    setNewAmount("");
+    setNewCategory(EXPENSE_CATEGORIES[0]);
+    setNewNote("");
+    setNewReceiptUri(null);
     let defaultDate = "";
     if (filterMode === "day" && selectedPeriod.options?.day) {
       const d = selectedPeriod.options.day;
@@ -112,6 +136,18 @@ export const ExpenseDetailScreen: React.FC = () => {
     setNewDate(defaultDate);
     setIsAddModalVisible(true);
   };
+
+  const openEditModal = useCallback((item: TransactionItem) => {
+    setEditingTransaction(item);
+    setNewTitle(item.title);
+    const numVal = item.numericAmount ?? parseAmountToNumber(item.amount);
+    setNewAmount(numVal > 0 ? formatThousandsInput(String(numVal)) : "");
+    setNewCategory(item.category || EXPENSE_CATEGORIES[0]);
+    setNewNote(item.note || "");
+    setNewDate(item.date ? item.date.split(",")[0].trim() : "");
+    setNewReceiptUri(item.receiptUri || null);
+    setIsAddModalVisible(true);
+  }, []);
 
   const showFeedback = (msg: string) => {
     if (Platform.OS === "android") {
@@ -210,10 +246,31 @@ export const ExpenseDetailScreen: React.FC = () => {
       return;
     }
 
+    if (editingTransaction) {
+      updateTransaction(editingTransaction.id, {
+        title: newTitle.trim(),
+        amount: amountNum,
+        category: newCategory,
+        note: newNote.trim() || undefined,
+        date: newDate.trim() || undefined,
+        receiptUri: newReceiptUri,
+      });
+      setEditingTransaction(null);
+      setNewTitle("");
+      setNewAmount("");
+      setNewNote("");
+      setNewDate("");
+      setNewReceiptUri(null);
+      setIsAddModalVisible(false);
+      showFeedback("Pengeluaran berhasil diperbarui!");
+      return;
+    }
+
     addTransaction({
       title: newTitle.trim(),
       amount: amountNum,
       type: "expense",
+      category: newCategory,
       note: newNote.trim() || undefined,
       date: newDate.trim() || undefined,
       receiptUri: newReceiptUri || undefined,
@@ -249,7 +306,10 @@ export const ExpenseDetailScreen: React.FC = () => {
           amount={item.amount}
           balance={item.balance}
           type="expense"
+          category={item.category}
           receiptUri={item.receiptUri}
+          onEdit={() => openEditModal(item)}
+          onDelete={() => setTransactionToDelete(item)}
           onPress={() => {
             if (item.receiptUri) {
               setPreviewReceiptItem(item);
@@ -262,7 +322,7 @@ export const ExpenseDetailScreen: React.FC = () => {
         />
       </View>
     ),
-    [],
+    [openEditModal],
   );
 
   const listHeader = useMemo(
@@ -284,20 +344,50 @@ export const ExpenseDetailScreen: React.FC = () => {
           transactionCount={filteredTransactions.length}
         />
 
+        {/* Ringkasan per Kategori */}
+        <CategoryBreakdownCard
+          transactions={filteredTransactions}
+          type="expense"
+        />
+
         {/* Riwayat Transaksi Section Header */}
         <View style={styles.historySection}>
           <View style={styles.sectionHeaderRow}>
             <View style={styles.sectionBadge}>
               <Text style={styles.sectionBadgeText}>Riwayat Transaksi</Text>
             </View>
-            <Pressable
-              style={styles.addBtnSmall}
-              onPress={openAddModal}
-              hitSlop={8}
-            >
-              <Ionicons name="add" size={16} color={Colors.white} />
-              <Text style={styles.addBtnSmallText}>Tambah</Text>
-            </Pressable>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Pressable
+                style={styles.exportBtnSmall}
+                onPress={async () => {
+                  const ok = await exportTransactionsCsv(
+                    filteredTransactions,
+                    "pengeluaran",
+                  );
+                  if (!ok) {
+                    showFeedback("Tidak ada transaksi untuk diekspor.");
+                  } else if (Platform.OS === "web") {
+                    showFeedback("Rekap CSV pengeluaran berhasil diunduh!");
+                  }
+                }}
+                hitSlop={8}
+              >
+                <Ionicons
+                  name="download-outline"
+                  size={15}
+                  color={Colors.primary}
+                />
+                <Text style={styles.exportBtnSmallText}>CSV</Text>
+              </Pressable>
+              <Pressable
+                style={styles.addBtnSmall}
+                onPress={openAddModal}
+                hitSlop={8}
+              >
+                <Ionicons name="add" size={16} color={Colors.white} />
+                <Text style={styles.addBtnSmallText}>Tambah</Text>
+              </Pressable>
+            </View>
           </View>
         </View>
       </View>
@@ -307,7 +397,7 @@ export const ExpenseDetailScreen: React.FC = () => {
       selectedPeriod.label,
       selectedPeriod.period,
       totalAmount,
-      filteredTransactions.length,
+      filteredTransactions,
     ],
   );
 
@@ -406,7 +496,9 @@ export const ExpenseDetailScreen: React.FC = () => {
                 style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
               >
                 <Ionicons name="arrow-down-circle" size={24} color="#C0392B" />
-                <Text style={styles.modalFormTitle}>Tambah Pengeluaran</Text>
+                <Text style={styles.modalFormTitle}>
+                  {editingTransaction ? "Edit Pengeluaran" : "Tambah Pengeluaran"}
+                </Text>
               </View>
               <Pressable
                 onPress={() => setIsAddModalVisible(false)}
@@ -427,40 +519,23 @@ export const ExpenseDetailScreen: React.FC = () => {
               />
             </View>
 
-            <View style={styles.inputGroup}>
-              <View
-                style={{
-                  flexDirection: "row",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  marginBottom: 5,
-                }}
-              >
-                <Text style={[styles.inputLabel, { marginBottom: 0 }]}>
-                  Tanggal Transaksi
-                </Text>
-                <Text style={{ fontSize: 11, color: "#8B9DA0" }}>
-                  Format: Tanggal Bulan Tahun
-                </Text>
-              </View>
-              <TextInput
-                style={styles.inputField}
-                placeholder="Contoh: 28 Sep 2026"
-                placeholderTextColor="#98A2B3"
-                value={newDate}
-                onChangeText={setNewDate}
-              />
-            </View>
+            <CategoryPickerField
+              type="expense"
+              value={newCategory}
+              onChange={setNewCategory}
+            />
+
+            <DatePickerField value={newDate} onChange={setNewDate} />
 
             <View style={styles.inputGroup}>
               <Text style={styles.inputLabel}>Nominal (Rp)</Text>
               <TextInput
                 style={styles.inputField}
-                placeholder="Contoh: 50000"
+                placeholder="Contoh: 50.000"
                 placeholderTextColor="#98A2B3"
                 keyboardType="numeric"
                 value={newAmount}
-                onChangeText={setNewAmount}
+                onChangeText={(val) => setNewAmount(formatThousandsInput(val))}
               />
             </View>
 
@@ -490,7 +565,9 @@ export const ExpenseDetailScreen: React.FC = () => {
               style={styles.submitModalBtn}
               onPress={handleSaveNewExpense}
             >
-              <Text style={styles.submitModalBtnText}>Simpan Pengeluaran</Text>
+              <Text style={styles.submitModalBtnText}>
+                {editingTransaction ? "Simpan Perubahan" : "Simpan Pengeluaran"}
+              </Text>
             </Pressable>
           </Pressable>
         </Pressable>
@@ -499,6 +576,18 @@ export const ExpenseDetailScreen: React.FC = () => {
       <ReceiptPreviewModal
         item={previewReceiptItem}
         onClose={() => setPreviewReceiptItem(null)}
+      />
+
+      <DeleteTransactionModal
+        item={transactionToDelete}
+        onCancel={() => setTransactionToDelete(null)}
+        onConfirm={() => {
+          if (transactionToDelete) {
+            deleteTransaction(transactionToDelete.id);
+            setTransactionToDelete(null);
+            showFeedback("Pengeluaran berhasil dihapus dan saldo disesuaikan!");
+          }
+        }}
       />
     </View>
   );
@@ -551,6 +640,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: BorderRadius.md,
+  },
+  exportBtnSmall: {
+    backgroundColor: "#E0F2F1",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: BorderRadius.md,
+  },
+  exportBtnSmallText: {
+    color: Colors.primary,
+    fontSize: 12,
+    fontWeight: "700",
   },
   addBtnSmallText: {
     color: Colors.white,

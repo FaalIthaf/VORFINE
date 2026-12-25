@@ -71,6 +71,7 @@ export interface TransactionItem {
   amount: string;
   balance: string;
   type: TransactionType;
+  category?: string;
   rawDate?: string;
   timestamp?: number;
   numericAmount?: number;
