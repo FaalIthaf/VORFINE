@@ -36,6 +36,7 @@ import {
   deleteSupabaseActivity,
   deleteSupabaseTransaction,
   fetchSupabaseActivities,
+  fetchSupabaseBudget,
   fetchSupabaseTransactions,
   insertSupabaseActivity,
   insertSupabaseTransaction,
@@ -47,6 +48,7 @@ import {
   subscribeNotificationReceived,
   updateSupabaseActivityStatus,
   updateSupabaseTransaction,
+  upsertSupabaseBudget,
 } from "@/services";
 export interface AppContextType {
   // Real-time Time & Synchronization
@@ -387,19 +389,73 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
             const profileId = loadedSelected || "1";
             const supabaseTx = await fetchSupabaseTransactions(user.id);
             if (supabaseTx && supabaseTx.length > 0) {
-              loadedTx[profileId] = supabaseTx.map((t) => ({
-                id: t.id,
-                title: t.title,
-                note: t.description || "",
-                date: t.date,
-                amount: formatRupiah(t.amount),
-                balance: `Saldo: Rp ${(t.balanceAfter || 0).toLocaleString("id-ID")},00`,
-                type: t.type,
-                rawDate: t.date,
-                timestamp: new Date(t.date).getTime(),
-                numericAmount: t.amount,
-                profileId,
-              }));
+              const mappedTx: TransactionItem[] = supabaseTx.map((t) => {
+                const parsed = parseTransactionDate({ date: t.date });
+                return {
+                  id: t.id,
+                  title: t.title,
+                  note: t.description || "",
+                  date: t.date,
+                  amount: formatRupiah(t.amount),
+                  balance: `Saldo: ${(t.balanceAfter || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".")},00`,
+                  type: t.type,
+                  category: t.category,
+                  rawDate: parsed.toISOString(),
+                  timestamp: parsed.getTime(),
+                  numericAmount: t.amount,
+                  profileId,
+                };
+              });
+
+              loadedTx[profileId] = mappedTx;
+
+              // Hitung ulang total saldo & ringkasan keuangan dari transaksi Supabase
+              const nowDate = new Date();
+              const curDay = nowDate.getDate();
+              const curMonth = nowDate.getMonth();
+              const curYear = nowDate.getFullYear();
+
+              let totalIncome = 0;
+              let totalExpense = 0;
+              let dailyExpense = 0;
+              let monthlyIncome = 0;
+              let monthlyExpense = 0;
+              let yearlyExpense = 0;
+
+              mappedTx.forEach((tx) => {
+                const amt = tx.numericAmount || 0;
+                const d = parseTransactionDate(tx);
+                const sameYear = d.getFullYear() === curYear;
+                const sameMonth = sameYear && d.getMonth() === curMonth;
+                const sameDay = sameMonth && d.getDate() === curDay;
+
+                if (tx.type === "income") {
+                  totalIncome += amt;
+                  if (sameMonth) monthlyIncome += amt;
+                } else {
+                  totalExpense += amt;
+                  if (sameDay) dailyExpense += amt;
+                  if (sameMonth) monthlyExpense += amt;
+                  if (sameYear) yearlyExpense += amt;
+                }
+              });
+
+              const existingFin =
+                loadedFinance[profileId] ||
+                createDefaultFinanceData(INDONESIAN_MONTHS[curMonth]);
+
+              loadedFinance[profileId] = {
+                ...existingFin,
+                monthName: INDONESIAN_MONTHS[curMonth],
+                totalBalance: Math.max(0, totalIncome - totalExpense),
+                monthlyIncome,
+                dailyExpense,
+                monthlyExpense,
+                yearlyExpense,
+              };
+
+              await saveData(txKey, loadedTx);
+              await saveData(financeKey, loadedFinance);
             }
 
             const supabaseActivities = await fetchSupabaseActivities(user.id);
@@ -414,6 +470,23 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
                 profileId,
                 alarmEnabled: a.reminderEnabled,
               }));
+              await saveData(schedKey, loadedSched);
+            }
+
+            const supabaseBudget = await fetchSupabaseBudget(user.id);
+            if (supabaseBudget) {
+              const curFin =
+                loadedFinance[profileId] ||
+                createDefaultFinanceData(
+                  INDONESIAN_MONTHS[new Date().getMonth()],
+                );
+              loadedFinance[profileId] = {
+                ...curFin,
+                dailyBudget: supabaseBudget.dailyBudget,
+                monthlyBudget: supabaseBudget.monthlyBudget,
+                yearlyBudget: supabaseBudget.yearlyBudget,
+              };
+              await saveData(financeKey, loadedFinance);
             }
           } catch (sbErr) {
             console.warn("[AppContext] Supabase initial data sync notice:", sbErr);
@@ -806,6 +879,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
             channelId: NOTIFICATION_CHANNELS.BUDGET,
             data: {
               category: "budget",
+              route: "/finance",
               periodType,
               periodKey,
               level: alertContent.level,
@@ -1215,6 +1289,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
         channelId: NOTIFICATION_CHANNELS.SCHEDULE,
         data: {
           category: "schedule",
+          route: "/schedule",
           scheduleId: item.id,
           profileId: item.profileId || selectedProfileId,
           reminderTime: reminderLabel,
@@ -1291,9 +1366,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
   // Schedule Actions
   const addSchedule = useCallback(
     (item: Omit<ScheduleItem, "id" | "completed"> & { id?: string }) => {
+      const localSchedId =
+        item.id || `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
       const newItem: ScheduleItem = {
         ...item,
-        id: item.id || `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
+        id: localSchedId,
         completed: false,
         dateKey: item.dateKey || selectedDateKey,
         profileId: selectedProfileId,
@@ -1322,9 +1399,25 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
             reminderEnabled: Boolean(newItem.alarmEnabled),
           },
           user.id
-        ).catch((sbErr) => {
-          console.warn("[AppContext] Supabase INSERT activity notice:", sbErr);
-        });
+        )
+          .then((inserted) => {
+            if (inserted?.id && inserted.id !== localSchedId) {
+              setSchedulesByProfile((prev) => {
+                const updatedMap = {
+                  ...prev,
+                  [selectedProfileId]: (prev[selectedProfileId] || []).map(
+                    (s) =>
+                      s.id === localSchedId ? { ...s, id: inserted.id } : s,
+                  ),
+                };
+                saveData(getAccountKey(STORAGE_KEYS.SCHEDULES), updatedMap);
+                return updatedMap;
+              });
+            }
+          })
+          .catch((sbErr) => {
+            console.warn("[AppContext] Supabase INSERT activity notice:", sbErr);
+          });
       }
 
       // Jadwalkan notifikasi perangkat jika Alarm Aktivitas aktif & waktu trigger di masa depan
@@ -1529,6 +1622,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
               channelId: NOTIFICATION_CHANNELS.SCHEDULE,
               data: {
                 category: "schedule",
+                route: "/schedule",
                 scheduleId: item.id,
                 tag: `vorfine-sched-fallback-${item.id}`,
               },
@@ -1736,10 +1830,27 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
           [selectedProfileId]: updated,
         };
         saveData(getAccountKey(STORAGE_KEYS.FINANCE), newMap);
+
+        if (
+          user?.id &&
+          (data.dailyBudget !== undefined ||
+            data.monthlyBudget !== undefined ||
+            data.yearlyBudget !== undefined)
+        ) {
+          upsertSupabaseBudget(
+            {
+              dailyBudget: updated.dailyBudget,
+              monthlyBudget: updated.monthlyBudget,
+              yearlyBudget: updated.yearlyBudget || 0,
+            },
+            user.id,
+          ).catch(() => {});
+        }
+
         return newMap;
       });
     },
-    [selectedProfileId, checkBudgetThresholds, getAccountKey],
+    [selectedProfileId, checkBudgetThresholds, getAccountKey, user?.id],
   );
 
   const contextValue = useMemo<AppContextType>(

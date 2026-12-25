@@ -902,6 +902,9 @@ export async function updateSupabaseActivityStatus(
   userId?: string
 ): Promise<void> {
   try {
+    if (!isValidUuid(activityId)) {
+      return;
+    }
     let query = supabase
       .from("activities")
       .update({ completed })
@@ -930,6 +933,9 @@ export async function deleteSupabaseActivity(
   userId?: string
 ): Promise<void> {
   try {
+    if (!isValidUuid(activityId)) {
+      return;
+    }
     let query = supabase.from("activities").delete().eq("id", activityId);
 
     if (userId) {
@@ -944,6 +950,75 @@ export async function deleteSupabaseActivity(
   } catch (err: any) {
     console.error("[apiService] Gagal deleteSupabaseActivity:", err);
     throw err;
+  }
+}
+
+/**
+ * 8. Read & Upsert Data Target Anggaran (user_budgets) di Supabase:
+ * Menyinkronkan budget harian, bulanan, dan tahunan lintas perangkat.
+ */
+export async function fetchSupabaseBudget(userId?: string): Promise<{
+  dailyBudget: number;
+  monthlyBudget: number;
+  yearlyBudget: number;
+} | null> {
+  try {
+    const targetUserId =
+      userId || (await supabase.auth.getUser()).data.user?.id;
+    if (!targetUserId) return null;
+
+    const { data, error } = await supabase
+      .from("user_budgets")
+      .select("daily_budget, monthly_budget, yearly_budget")
+      .eq("user_id", targetUserId)
+      .maybeSingle();
+
+    if (error) {
+      console.warn("[apiService] Supabase SELECT budget warning:", error.message);
+      return null;
+    }
+    if (!data) return null;
+
+    return {
+      dailyBudget: Number(data.daily_budget) || 0,
+      monthlyBudget: Number(data.monthly_budget) || 0,
+      yearlyBudget: Number(data.yearly_budget) || 0,
+    };
+  } catch (err: any) {
+    console.warn("[apiService] Gagal fetchSupabaseBudget:", err?.message || err);
+    return null;
+  }
+}
+
+export async function upsertSupabaseBudget(
+  payload: {
+    dailyBudget: number;
+    monthlyBudget: number;
+    yearlyBudget: number;
+  },
+  userId?: string
+): Promise<void> {
+  try {
+    const targetUserId =
+      userId || (await supabase.auth.getUser()).data.user?.id;
+    if (!targetUserId) return;
+
+    const { error } = await supabase.from("user_budgets").upsert(
+      {
+        user_id: targetUserId,
+        daily_budget: payload.dailyBudget,
+        monthly_budget: payload.monthlyBudget,
+        yearly_budget: payload.yearlyBudget,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id" }
+    );
+
+    if (error) {
+      console.warn("[apiService] Supabase UPSERT budget warning:", error.message);
+    }
+  } catch (err: any) {
+    console.warn("[apiService] Gagal upsertSupabaseBudget:", err?.message || err);
   }
 }
 
@@ -974,6 +1049,8 @@ export const apiService = {
   insertSupabaseActivity,
   updateSupabaseActivityStatus,
   deleteSupabaseActivity,
+  fetchSupabaseBudget,
+  upsertSupabaseBudget,
 };
 
 export default apiService;

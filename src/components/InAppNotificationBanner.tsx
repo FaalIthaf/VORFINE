@@ -20,7 +20,7 @@ export const InAppNotificationBanner: React.FC = () => {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [banner, setBanner] = useState<InAppBannerPayload | null>(null);
-  const translateY = useRef(new Animated.Value(-120)).current;
+  const [translateY] = useState(() => new Animated.Value(-120));
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const dismissBanner = React.useCallback(() => {
@@ -88,7 +88,20 @@ export const InAppNotificationBanner: React.FC = () => {
 
   const handlePress = () => {
     dismissBanner();
-    router.push("/notifications" as any);
+    try {
+      const targetRoute =
+        typeof banner.meta?.route === "string" &&
+        banner.meta.route.startsWith("/")
+          ? banner.meta.route
+          : banner.category === "budget"
+            ? "/finance"
+            : banner.category === "schedule"
+              ? "/schedule"
+              : "/notifications";
+      router.push(targetRoute as any);
+    } catch (err) {
+      console.warn("[InAppNotificationBanner] Gagal navigasi:", err);
+    }
   };
 
   return (
@@ -102,38 +115,37 @@ export const InAppNotificationBanner: React.FC = () => {
           { borderLeftColor: accentColor, transform: [{ translateY }] },
         ]}
       >
-        <Pressable
-          style={styles.bannerContent}
-          onPress={handlePress}
-          accessibilityRole="button"
-          accessibilityLabel={`Notifikasi: ${banner.title}. ${banner.body}`}
-        >
-          <View
-            style={[styles.iconCircle, { backgroundColor: `${accentColor}1A` }]}
+        <View style={styles.bannerContent}>
+          <Pressable
+            style={styles.bannerMainTouchable}
+            onPress={handlePress}
+            accessibilityRole="button"
+            accessibilityLabel={`Notifikasi: ${banner.title}. ${banner.body}`}
           >
-            <Ionicons name={iconName} size={20} color={accentColor} />
-          </View>
-          <View style={styles.textColumn}>
-            <Text style={styles.titleText} numberOfLines={1}>
-              {banner.title}
-            </Text>
-            <Text style={styles.bodyText} numberOfLines={2}>
-              {banner.body}
-            </Text>
-          </View>
+            <View
+              style={[styles.iconCircle, { backgroundColor: `${accentColor}1A` }]}
+            >
+              <Ionicons name={iconName} size={20} color={accentColor} />
+            </View>
+            <View style={styles.textColumn}>
+              <Text style={styles.titleText} numberOfLines={1}>
+                {banner.title}
+              </Text>
+              <Text style={styles.bodyText} numberOfLines={2}>
+                {banner.body}
+              </Text>
+            </View>
+          </Pressable>
           <Pressable
             style={styles.closeBtn}
-            onPress={(e) => {
-              e?.stopPropagation?.();
-              dismissBanner();
-            }}
+            onPress={dismissBanner}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Tutup notifikasi"
           >
             <Ionicons name="close" size={18} color="#64748B" />
           </Pressable>
-        </Pressable>
+        </View>
       </Animated.View>
     </View>
   );
@@ -169,6 +181,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm + 4,
+    gap: Spacing.sm + 2,
+  },
+  bannerMainTouchable: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
     gap: Spacing.sm + 2,
   },
   iconCircle: {

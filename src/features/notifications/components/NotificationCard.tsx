@@ -56,35 +56,38 @@ const NotificationCardComponent: React.FC<NotificationCardProps> = ({
         : "#6EE7B7";
 
   return (
-    <Pressable
-      style={({ pressed }) => [
+    <View
+      style={[
         styles.cardContainer,
         item.isRead && styles.cardRead,
-        pressed && styles.cardPressed,
       ]}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`Notifikasi: ${displayTitle}. ${rawBody}, waktu ${item.time}`}
     >
-      {/* Header Card (Baris Atas: Judul/Kategori di kiri, Timestamp di kanan) */}
-      <View style={styles.cardHeaderRow}>
-        <View style={styles.titleGroup}>
-          {!item.isRead && (
-            <View
-              style={[styles.unreadDot, { backgroundColor: tierDotColor }]}
-            />
-          )}
-          <Text style={styles.notificationLabel} numberOfLines={1}>
-            {displayTitle}
-          </Text>
+      <Pressable
+        style={({ pressed }) => [pressed && styles.cardPressed]}
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={`Notifikasi: ${displayTitle}. ${rawBody}, waktu ${item.time}`}
+      >
+        {/* Header Card (Baris Atas: Judul/Kategori di kiri, Timestamp di kanan) */}
+        <View style={styles.cardHeaderRow}>
+          <View style={styles.titleGroup}>
+            {!item.isRead && (
+              <View
+                style={[styles.unreadDot, { backgroundColor: tierDotColor }]}
+              />
+            )}
+            <Text style={styles.notificationLabel} numberOfLines={1}>
+              {displayTitle}
+            </Text>
+          </View>
+          <Text style={styles.timeLabel}>{item.time}</Text>
         </View>
-        <Text style={styles.timeLabel}>{item.time}</Text>
-      </View>
 
-      {/* Body Card (Isi Pesan Sistem Terformat) */}
-      <View style={styles.cardBody}>
-        <Text style={styles.messageText}>{formattedMessage}</Text>
-      </View>
+        {/* Body Card (Isi Pesan Sistem Terformat) */}
+        <View style={styles.cardBody}>
+          <Text style={styles.messageText}>{formattedMessage}</Text>
+        </View>
+      </Pressable>
 
       {/* Footer Card: Category Badge & Inline Actions (aman di Android & Web) */}
       <View style={styles.cardFooter}>
@@ -100,10 +103,7 @@ const NotificationCardComponent: React.FC<NotificationCardProps> = ({
                 styles.inlineActionBtn,
                 pressed && styles.inlineActionPressed,
               ]}
-              onPress={(e) => {
-                e?.stopPropagation?.();
-                onToggleRead();
-              }}
+              onPress={onToggleRead}
               hitSlop={6}
               accessibilityRole="button"
               accessibilityLabel={
@@ -128,10 +128,7 @@ const NotificationCardComponent: React.FC<NotificationCardProps> = ({
                 styles.deleteIconBtn,
                 pressed && styles.inlineActionPressed,
               ]}
-              onPress={(e) => {
-                e?.stopPropagation?.();
-                onDelete();
-              }}
+              onPress={onDelete}
               hitSlop={6}
               accessibilityRole="button"
               accessibilityLabel="Hapus notifikasi"
@@ -141,7 +138,7 @@ const NotificationCardComponent: React.FC<NotificationCardProps> = ({
           )}
         </View>
       </View>
-    </Pressable>
+    </View>
   );
 };
 

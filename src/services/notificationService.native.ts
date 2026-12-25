@@ -123,9 +123,11 @@ export const showImmediateNotification = async (
           category,
           tier,
         },
-        ...(Platform.OS === "android" ? { channelId } : {}),
       },
-      trigger: null,
+      trigger:
+        Platform.OS === "android"
+          ? ({ channelId } as Notifications.NotificationTriggerInput)
+          : null,
     });
   } catch (err) {
     console.warn("[NotificationService] Gagal mengirim notifikasi:", err);

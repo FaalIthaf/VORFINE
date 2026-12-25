@@ -90,3 +90,30 @@ with check (auth.uid() = user_id);
 create policy "Users can delete their own activities"
 on public.activities for delete
 using (auth.uid() = user_id);
+
+
+-- 3. TABEL TARGET ANGGARAN PENGGUNA (user_budgets)
+-- Menyimpan batas budget harian, bulanan, dan tahunan per pengguna agar sinkron lintas perangkat
+create table if not exists public.user_budgets (
+    id uuid default gen_random_uuid() primary key,
+    user_id uuid references auth.users(id) on delete cascade not null unique,
+    daily_budget numeric not null default 0,
+    monthly_budget numeric not null default 0,
+    yearly_budget numeric not null default 0,
+    updated_at timestamptz default now() not null
+);
+
+alter table public.user_budgets enable row level security;
+
+create policy "Users can view their own budget"
+on public.user_budgets for select
+using (auth.uid() = user_id);
+
+create policy "Users can insert their own budget"
+on public.user_budgets for insert
+with check (auth.uid() = user_id);
+
+create policy "Users can update their own budget"
+on public.user_budgets for update
+using (auth.uid() = user_id)
+with check (auth.uid() = user_id);

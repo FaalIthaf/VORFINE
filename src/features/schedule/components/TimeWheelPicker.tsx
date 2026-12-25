@@ -2,6 +2,7 @@ import { BorderRadius, Colors, Spacing } from "@/constants/theme";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useRef, useState } from "react";
 import {
+    Modal,
     NativeScrollEvent,
     NativeSyntheticEvent,
     Platform,
@@ -138,57 +139,43 @@ export const TimeWheelPicker: React.FC<TimeWheelPickerProps> = ({
   const handleHourScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const y = e.nativeEvent.contentOffset.y;
     const index = Math.round(y / ITEM_HEIGHT);
-    let clamped = Math.max(0, Math.min(23, index));
-    if (minParsed && clamped < minParsed.hour) {
-      clamped = minParsed.hour;
-    }
+    const clamped = Math.max(0, Math.min(23, index));
     setSelectedHour(clamped);
-
-    if (
-      minParsed &&
-      clamped === minParsed.hour &&
-      selectedMinute < minParsed.minute
-    ) {
-      setSelectedMinute(minParsed.minute);
-      minuteScrollRef.current?.scrollTo({
-        y: minParsed.minute * ITEM_HEIGHT,
-        animated: true,
-      });
-    }
 
     if (Platform.OS === "web") {
       clearTimeout(hourDebounceRef.current);
       hourDebounceRef.current = setTimeout(() => {
-        hourScrollRef.current?.scrollTo({
-          y: clamped * ITEM_HEIGHT,
-          animated: true,
-        });
+        scrollToHour(clamped, true);
       }, 150);
     }
+  };
+
+  const handleHourScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const y = e.nativeEvent.contentOffset.y;
+    const index = Math.round(y / ITEM_HEIGHT);
+    scrollToHour(index, true);
   };
 
   const handleMinuteScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const y = e.nativeEvent.contentOffset.y;
     const index = Math.round(y / ITEM_HEIGHT);
-    let clamped = Math.max(0, Math.min(59, index));
-    if (
-      minParsed &&
-      selectedHour === minParsed.hour &&
-      clamped < minParsed.minute
-    ) {
-      clamped = minParsed.minute;
-    }
+    const clamped = Math.max(0, Math.min(59, index));
     setSelectedMinute(clamped);
 
     if (Platform.OS === "web") {
       clearTimeout(minuteDebounceRef.current);
       minuteDebounceRef.current = setTimeout(() => {
-        minuteScrollRef.current?.scrollTo({
-          y: clamped * ITEM_HEIGHT,
-          animated: true,
-        });
+        scrollToMinute(clamped, true);
       }, 150);
     }
+  };
+
+  const handleMinuteScrollEnd = (
+    e: NativeSyntheticEvent<NativeScrollEvent>,
+  ) => {
+    const y = e.nativeEvent.contentOffset.y;
+    const index = Math.round(y / ITEM_HEIGHT);
+    scrollToMinute(index, true);
   };
 
   const handleConfirm = () => {
@@ -211,8 +198,14 @@ export const TimeWheelPicker: React.FC<TimeWheelPickerProps> = ({
   const formatDisplay = (n: number) => String(n).padStart(2, "0");
 
   return (
-    <View style={styles.overlayContainer}>
-      <Pressable style={styles.backdrop} onPress={onClose} />
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={onClose}
+    >
+      <View style={styles.overlayContainer}>
+        <Pressable style={styles.backdrop} onPress={onClose} />
 
       <View style={styles.pickerCard}>
         {/* Header */}
@@ -266,6 +259,8 @@ export const TimeWheelPicker: React.FC<TimeWheelPickerProps> = ({
             <View style={styles.wheelViewport}>
               <ScrollView
                 ref={hourScrollRef}
+                nestedScrollEnabled={true}
+                overScrollMode="never"
                 showsVerticalScrollIndicator={false}
                 snapToInterval={ITEM_HEIGHT}
                 decelerationRate="fast"
@@ -275,8 +270,8 @@ export const TimeWheelPicker: React.FC<TimeWheelPickerProps> = ({
                   paddingBottom: PADDING_VERTICAL,
                 }}
                 onScroll={handleHourScroll}
-                onMomentumScrollEnd={handleHourScroll}
-                onScrollEndDrag={handleHourScroll}
+                onMomentumScrollEnd={handleHourScrollEnd}
+                onScrollEndDrag={handleHourScrollEnd}
               >
                 {HOURS.map((hour) => {
                   const isSelected = hour === selectedHour;
@@ -342,6 +337,8 @@ export const TimeWheelPicker: React.FC<TimeWheelPickerProps> = ({
             <View style={styles.wheelViewport}>
               <ScrollView
                 ref={minuteScrollRef}
+                nestedScrollEnabled={true}
+                overScrollMode="never"
                 showsVerticalScrollIndicator={false}
                 snapToInterval={ITEM_HEIGHT}
                 decelerationRate="fast"
@@ -351,8 +348,8 @@ export const TimeWheelPicker: React.FC<TimeWheelPickerProps> = ({
                   paddingBottom: PADDING_VERTICAL,
                 }}
                 onScroll={handleMinuteScroll}
-                onMomentumScrollEnd={handleMinuteScroll}
-                onScrollEndDrag={handleMinuteScroll}
+                onMomentumScrollEnd={handleMinuteScrollEnd}
+                onScrollEndDrag={handleMinuteScrollEnd}
               >
                 {MINUTES.map((minute) => {
                   const isSelected = minute === selectedMinute;
@@ -461,7 +458,8 @@ export const TimeWheelPicker: React.FC<TimeWheelPickerProps> = ({
           </Pressable>
         </View>
       </View>
-    </View>
+      </View>
+    </Modal>
   );
 };
 

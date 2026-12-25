@@ -55,13 +55,31 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
   }, [user, isAuthLoading, inAuthGroup, isLoginPageOrRegister]);
 
   useEffect(() => {
-    const unsubscribe = subscribeNotificationResponse(() => {
-      if (user) {
-        router.push("/notifications" as any);
+    const unsubscribe = subscribeNotificationResponse((response: any) => {
+      if (!user || isAuthLoading) return;
+      try {
+        const data = response?.notification?.request?.content?.data;
+        const targetRoute =
+          typeof data?.route === "string" && data.route.startsWith("/")
+            ? data.route
+            : data?.category === "budget"
+              ? "/finance"
+              : data?.category === "schedule"
+                ? "/schedule"
+                : "/notifications";
+        requestAnimationFrame(() => {
+          try {
+            router.push(targetRoute as any);
+          } catch (navErr) {
+            console.warn("[RootLayout] Gagal navigasi dari notifikasi:", navErr);
+          }
+        });
+      } catch (err) {
+        console.warn("[RootLayout] Error memproses respons notifikasi:", err);
       }
     });
     return unsubscribe;
-  }, [user, router]);
+  }, [user, isAuthLoading, router]);
 
   // Prevent flash of protected dashboard content before auth check completes or redirect fires
   if (isAuthLoading || (!user && !inAuthGroup)) {
