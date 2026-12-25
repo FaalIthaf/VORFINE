@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Modal,
@@ -28,6 +28,7 @@ export const ScheduleScreen: React.FC = () => {
     currentMonth,
     selectedDay,
     setSelectedDay,
+    selectDateByKey,
     prevMonth,
     nextMonth,
     monthName,
@@ -44,12 +45,48 @@ export const ScheduleScreen: React.FC = () => {
     setActiveTab,
   } = useApp();
 
+  const params = useLocalSearchParams<{
+    dateKey?: string;
+    notifTrigger?: string;
+  }>();
+
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [scheduleToDelete, setScheduleToDelete] = useState<ScheduleItem | null>(
     null,
   );
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handledNotifKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    setActiveTab("schedule");
+  }, [setActiveTab]);
+
+  useEffect(() => {
+    const dateKeyParam = Array.isArray(params.dateKey)
+      ? params.dateKey[0]
+      : params.dateKey;
+    if (!dateKeyParam) return;
+
+    const triggerParam = Array.isArray(params.notifTrigger)
+      ? params.notifTrigger[0]
+      : params.notifTrigger;
+
+    const handlingKey = `${triggerParam || "initial"}|${dateKeyParam}`;
+    if (handledNotifKeyRef.current === handlingKey) return;
+    handledNotifKeyRef.current = handlingKey;
+
+    selectDateByKey(dateKeyParam);
+
+    try {
+      router.setParams({
+        dateKey: undefined,
+        notifTrigger: undefined,
+      } as any);
+    } catch {
+      // Abaikan jika router tidak mendukung clear params
+    }
+  }, [params.dateKey, params.notifTrigger, selectDateByKey, router]);
 
   useEffect(() => {
     return () => {

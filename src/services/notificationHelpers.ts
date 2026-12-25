@@ -207,3 +207,134 @@ export const buildBudgetAlertContent = (
     displayPercent,
   };
 };
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Helper Navigasi Terpadu dari Kartu Notifikasi & Push/Local Notification
+// ─────────────────────────────────────────────────────────────────────────────
+export interface NotificationNavigationInput {
+  category?: string | null;
+  title?: string | null;
+  body?: string | null;
+  message?: string | null;
+  route?: string | null;
+  meta?: Record<string, any> | null;
+}
+
+export interface NotificationNavigationTarget {
+  type: "schedule" | "budget" | "location" | "notifications";
+  pathname: "/schedule" | "/finance" | "/location" | "/notifications";
+  params?: Record<string, string>;
+}
+
+const extractScheduleDateKey = (
+  meta: Record<string, any>,
+  bodyText: string,
+): string | undefined => {
+  if (typeof meta.dateKey === "string" && /^\d{4}-\d{2}-\d{2}$/.test(meta.dateKey)) {
+    return meta.dateKey;
+  }
+  if (typeof meta.triggerAt === "string") {
+    const dt = new Date(meta.triggerAt);
+    if (!isNaN(dt.getTime())) {
+      const y = dt.getFullYear();
+      const m = String(dt.getMonth() + 1).padStart(2, "0");
+      const d = String(dt.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    }
+  }
+  const bodyMatch = bodyText.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+  return bodyMatch ? bodyMatch[1] : undefined;
+};
+
+const extractBudgetPeriod = (
+  meta: Record<string, any>,
+  titleLower: string,
+  bodyLower: string,
+): BudgetPeriodType | undefined => {
+  if (
+    meta.periodType === "daily" ||
+    meta.periodType === "monthly" ||
+    meta.periodType === "yearly"
+  ) {
+    return meta.periodType;
+  }
+  const combined = `${titleLower} ${bodyLower}`;
+  if (combined.includes("harian")) return "daily";
+  if (combined.includes("bulanan")) return "monthly";
+  if (combined.includes("tahunan")) return "yearly";
+  return undefined;
+};
+
+/**
+ * Memetakan notifikasi (in-app card, banner, maupun push/local notification)
+ * ke rute tujuan beserta query/param navigasi yang konsisten.
+ */
+export const resolveNotificationNavigationTarget = (
+  input: NotificationNavigationInput,
+): NotificationNavigationTarget => {
+  const meta = input.meta ?? {};
+  const categoryLower = String(input.category ?? meta.category ?? "")
+    .trim()
+    .toLowerCase();
+  const titleLower = String(input.title ?? "").trim().toLowerCase();
+  const bodyText = String(input.body ?? input.message ?? "");
+  const bodyLower = bodyText.toLowerCase();
+  const explicitRoute =
+    typeof (input.route ?? meta.route) === "string"
+      ? String(input.route ?? meta.route)
+      : "";
+
+  const isSchedule =
+    categoryLower === "schedule" ||
+    categoryLower.includes("jadwal") ||
+    titleLower.includes("jadwal") ||
+    explicitRoute === "/schedule" ||
+    Boolean(meta.scheduleId);
+
+  if (isSchedule) {
+    const dateKey = extractScheduleDateKey(meta, bodyText);
+    return {
+      type: "schedule",
+      pathname: "/schedule",
+      ...(dateKey ? { params: { dateKey } } : {}),
+    };
+  }
+
+  const isBudget =
+    categoryLower === "budget" ||
+    categoryLower.includes("budget") ||
+    categoryLower.includes("anggaran") ||
+    titleLower.includes("budget") ||
+    titleLower.includes("anggaran") ||
+    explicitRoute === "/finance" ||
+    Boolean(meta.periodType);
+
+  if (isBudget) {
+    const periodType = extractBudgetPeriod(meta, titleLower, bodyLower);
+    return {
+      type: "budget",
+      pathname: "/finance",
+      params: {
+        focusBudget: "true",
+        ...(periodType ? { highlightPeriod: periodType } : {}),
+      },
+    };
+  }
+
+  if (
+    categoryLower === "lokasi" ||
+    categoryLower === "location" ||
+    explicitRoute === "/location" ||
+    bodyLower.includes("geofence")
+  ) {
+    return {
+      type: "location",
+      pathname: "/location",
+    };
+  }
+
+  return {
+    type: "notifications",
+    pathname: "/notifications",
+  };
+};

@@ -2,7 +2,10 @@ import { AppErrorBoundary } from "@/components/AppErrorBoundary";
 import { InAppNotificationBanner } from "@/components/InAppNotificationBanner";
 import { AppProvider } from "@/context/AppContext";
 import { AuthProvider, useAuth } from "@/features/auth";
-import { subscribeNotificationResponse } from "@/services/notificationService";
+import {
+  resolveNotificationNavigationTarget,
+  subscribeNotificationResponse,
+} from "@/services/notificationService";
 import { Stack, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useEffect } from "react";
@@ -58,18 +61,24 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
     const unsubscribe = subscribeNotificationResponse((response: any) => {
       if (!user || isAuthLoading) return;
       try {
-        const data = response?.notification?.request?.content?.data;
-        const targetRoute =
-          typeof data?.route === "string" && data.route.startsWith("/")
-            ? data.route
-            : data?.category === "budget"
-              ? "/finance"
-              : data?.category === "schedule"
-                ? "/schedule"
-                : "/notifications";
+        const content = response?.notification?.request?.content;
+        const data = content?.data;
+        const target = resolveNotificationNavigationTarget({
+          category: data?.category,
+          title: content?.title,
+          body: content?.body,
+          route: data?.route,
+          meta: data,
+        });
         requestAnimationFrame(() => {
           try {
-            router.push(targetRoute as any);
+            router.push({
+              pathname: target.pathname,
+              params: {
+                ...(target.params || {}),
+                notifTrigger: String(Date.now()),
+              },
+            } as any);
           } catch (navErr) {
             console.warn("[RootLayout] Gagal navigasi dari notifikasi:", navErr);
           }

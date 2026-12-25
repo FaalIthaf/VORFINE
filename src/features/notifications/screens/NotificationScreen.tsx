@@ -22,6 +22,7 @@ import {
   Spacing,
 } from "@/constants/theme";
 import { useApp } from "@/context/AppContext";
+import { resolveNotificationNavigationTarget } from "@/services/notificationHelpers";
 import { NotificationItem } from "@/types";
 
 export const NotificationScreen: React.FC = () => {
@@ -34,6 +35,7 @@ export const NotificationScreen: React.FC = () => {
     markAllNotificationsRead,
     deleteNotification,
     clearNotifications,
+    setActiveTab,
   } = useApp();
 
   // State Checkbox Filter "Belum Dibaca" (default false agar seluruh riwayat langsung tampil)
@@ -79,10 +81,38 @@ export const NotificationScreen: React.FC = () => {
     (item: NotificationItem) => {
       if (!item.isRead) {
         markNotificationRead(item.id);
-        showFeedback("Notifikasi ditandai sudah dibaca.");
       }
+
+      const target = resolveNotificationNavigationTarget({
+        category: item.category,
+        title: item.title,
+        body: item.body,
+        message: item.message,
+        meta: item.meta,
+      });
+
+      if (target.type === "notifications") {
+        if (!item.isRead) {
+          showFeedback("Notifikasi ditandai sudah dibaca.");
+        }
+        return;
+      }
+
+      if (target.type === "schedule") {
+        setActiveTab("schedule");
+      } else if (target.type === "budget") {
+        setActiveTab("finance");
+      }
+
+      router.push({
+        pathname: target.pathname,
+        params: {
+          ...(target.params || {}),
+          notifTrigger: String(Date.now()),
+        },
+      } as any);
     },
-    [markNotificationRead, showFeedback],
+    [markNotificationRead, setActiveTab, router, showFeedback],
   );
 
   const handleToggleRead = useCallback(

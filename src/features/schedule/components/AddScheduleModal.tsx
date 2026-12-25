@@ -69,13 +69,14 @@ export const AddScheduleModal: React.FC<AddScheduleModalProps> = ({
 
   React.useEffect(() => {
     if (visible) {
+      setScheduleDateText(defaultFormattedDate);
       const now = new Date();
       const h = String(now.getHours()).padStart(2, "0");
       const defaultStart = `${h}.00 WIB`;
       setStartTimeText(defaultStart);
       setEndTimeText(defaultStart);
     }
-  }, [visible]);
+  }, [visible, defaultFormattedDate]);
 
   // Alarm & Reminders
   const [alarmEnabled, setAlarmEnabled] = useState(true);

@@ -5,8 +5,8 @@ import { useApp } from "@/context/AppContext";
 import { TabType } from "@/types";
 import { MONTH_SHORT_ID } from "@/utils/dateUtils";
 import { Ionicons } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
-import React, { useEffect, useState } from "react";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import React, { useEffect, useRef, useState } from "react";
 import {
   CategoryPickerField,
   EXPENSE_CATEGORIES,
@@ -31,6 +31,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 export const FinanceScreen: React.FC = () => {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{
+    focusBudget?: string;
+    highlightPeriod?: string;
+    notifTrigger?: string;
+  }>();
   const {
     financeData,
     updateFinanceData,
@@ -39,6 +44,87 @@ export const FinanceScreen: React.FC = () => {
     capturedReceiptUri,
     setCapturedReceiptUri,
   } = useApp();
+
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
+  const budgetCardYRef = useRef<number>(0);
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handledNotifKeyRef = useRef<string | null>(null);
+  const [highlightBudgetCard, setHighlightBudgetCard] = useState(false);
+  const [highlightedPeriod, setHighlightedPeriod] = useState<
+    "daily" | "monthly" | "yearly" | null
+  >(null);
+
+  useEffect(() => {
+    setActiveTab("finance");
+  }, [setActiveTab]);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current) {
+        clearTimeout(highlightTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const focusBudgetParam = Array.isArray(params.focusBudget)
+      ? params.focusBudget[0]
+      : params.focusBudget;
+    const periodParam = Array.isArray(params.highlightPeriod)
+      ? params.highlightPeriod[0]
+      : params.highlightPeriod;
+    const triggerParam = Array.isArray(params.notifTrigger)
+      ? params.notifTrigger[0]
+      : params.notifTrigger;
+
+    const validPeriod =
+      periodParam === "daily" ||
+      periodParam === "monthly" ||
+      periodParam === "yearly"
+        ? periodParam
+        : null;
+
+    if (focusBudgetParam !== "true" && !validPeriod) return;
+
+    const handlingKey = `${triggerParam || "initial"}|${focusBudgetParam || ""}|${validPeriod || ""}`;
+    if (handledNotifKeyRef.current === handlingKey) return;
+    handledNotifKeyRef.current = handlingKey;
+
+    setHighlightBudgetCard(true);
+    setHighlightedPeriod(validPeriod);
+
+    const scrollTimer = setTimeout(() => {
+      scrollViewRef.current?.scrollTo({
+        y: Math.max(0, budgetCardYRef.current - 12),
+        animated: true,
+      });
+    }, 120);
+
+    if (highlightTimerRef.current) {
+      clearTimeout(highlightTimerRef.current);
+    }
+    highlightTimerRef.current = setTimeout(() => {
+      setHighlightBudgetCard(false);
+      setHighlightedPeriod(null);
+    }, 2600);
+
+    try {
+      router.setParams({
+        focusBudget: undefined,
+        highlightPeriod: undefined,
+        notifTrigger: undefined,
+      } as any);
+    } catch {
+      // Abaikan jika router tidak mendukung clear params
+    }
+
+    return () => clearTimeout(scrollTimer);
+  }, [
+    params.focusBudget,
+    params.highlightPeriod,
+    params.notifTrigger,
+    router,
+  ]);
 
   // 7. New Transaction Form State (default: Pemasukan on left, Pengeluaran on right)
   const [transType, setTransType] = useState<"income" | "expense">("income");
@@ -243,6 +329,7 @@ export const FinanceScreen: React.FC = () => {
       </View>
 
       <ScrollView
+        ref={scrollViewRef}
         style={styles.scrollArea}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
@@ -320,7 +407,15 @@ export const FinanceScreen: React.FC = () => {
         </View>
 
         {/* 6. Budget Progress & Monitoring Card (Daily, Monthly, and Annual) */}
-        <View style={styles.sectionCard}>
+        <View
+          style={[
+            styles.sectionCard,
+            highlightBudgetCard && styles.sectionCardHighlighted,
+          ]}
+          onLayout={(e) => {
+            budgetCardYRef.current = e.nativeEvent.layout.y;
+          }}
+        >
           <View style={styles.cardHeaderRow}>
             <View>
               <Text style={styles.cardSectionTitle}>Monitoring Anggaran</Text>
@@ -399,7 +494,12 @@ export const FinanceScreen: React.FC = () => {
           ) : (
             <View style={styles.progressContainer}>
               {/* Daily Budget Progress */}
-              <View style={styles.progressItem}>
+              <View
+                style={[
+                  styles.progressItem,
+                  highlightedPeriod === "daily" && styles.progressItemHighlighted,
+                ]}
+              >
                 <View style={styles.progressHeader}>
                   <Text style={styles.progressLabel}>Budget Harian</Text>
                   <Text style={styles.progressValues}>
@@ -425,7 +525,12 @@ export const FinanceScreen: React.FC = () => {
               </View>
 
               {/* Monthly Budget Progress */}
-              <View style={styles.progressItem}>
+              <View
+                style={[
+                  styles.progressItem,
+                  highlightedPeriod === "monthly" && styles.progressItemHighlighted,
+                ]}
+              >
                 <View style={styles.progressHeader}>
                   <Text style={styles.progressLabel}>Budget Bulanan</Text>
                   <Text style={styles.progressValues}>
@@ -451,7 +556,12 @@ export const FinanceScreen: React.FC = () => {
               </View>
 
               {/* 6. Annual Budget Progress (Monitoring Anggaran Tahunan) */}
-              <View style={styles.progressItem}>
+              <View
+                style={[
+                  styles.progressItem,
+                  highlightedPeriod === "yearly" && styles.progressItemHighlighted,
+                ]}
+              >
                 <View style={styles.progressHeader}>
                   <View style={styles.annualHeaderTitleRow}>
                     <Text style={styles.progressLabel}>
@@ -789,6 +899,16 @@ const styles = StyleSheet.create({
   },
   progressItem: {
     gap: 6,
+  },
+  sectionCardHighlighted: {
+    borderColor: Colors.primary,
+    borderWidth: 1.5,
+  },
+  progressItemHighlighted: {
+    backgroundColor: "#F0FDF9",
+    borderRadius: BorderRadius.md,
+    padding: 8,
+    marginHorizontal: -8,
   },
   progressHeader: {
     flexDirection: "row",

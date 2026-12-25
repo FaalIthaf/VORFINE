@@ -1,6 +1,7 @@
 import { BorderRadius, Colors, Spacing } from "@/constants/theme";
 import {
   InAppBannerPayload,
+  resolveNotificationNavigationTarget,
   subscribeInAppBanner,
 } from "@/services/notificationService";
 import { Ionicons } from "@expo/vector-icons";
@@ -89,16 +90,20 @@ export const InAppNotificationBanner: React.FC = () => {
   const handlePress = () => {
     dismissBanner();
     try {
-      const targetRoute =
-        typeof banner.meta?.route === "string" &&
-        banner.meta.route.startsWith("/")
-          ? banner.meta.route
-          : banner.category === "budget"
-            ? "/finance"
-            : banner.category === "schedule"
-              ? "/schedule"
-              : "/notifications";
-      router.push(targetRoute as any);
+      const target = resolveNotificationNavigationTarget({
+        category: banner.category,
+        title: banner.title,
+        body: banner.body,
+        route: banner.meta?.route,
+        meta: banner.meta,
+      });
+      router.push({
+        pathname: target.pathname,
+        params: {
+          ...(target.params || {}),
+          notifTrigger: String(Date.now()),
+        },
+      } as any);
     } catch (err) {
       console.warn("[InAppNotificationBanner] Gagal navigasi:", err);
     }

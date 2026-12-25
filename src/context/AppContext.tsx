@@ -98,6 +98,7 @@ export interface AppContextType {
   selectedDateKey: string; // "YYYY-MM-DD"
   formattedSelectedDate: string; // "Jum'at, 18 September 2026"
   setSelectedDay: (day: number) => void;
+  selectDateByKey: (dateKey: string) => void;
   prevMonth: () => void;
   nextMonth: () => void;
   monthName: string;
@@ -560,6 +561,28 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
     setSelectedDayState(day);
   }, []);
 
+  const selectDateByKey = useCallback((dateKey: string) => {
+    const match = dateKey.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return;
+    const year = parseInt(match[1], 10);
+    const monthIdx = parseInt(match[2], 10) - 1;
+    const day = parseInt(match[3], 10);
+    if (
+      isNaN(year) ||
+      isNaN(monthIdx) ||
+      isNaN(day) ||
+      monthIdx < 0 ||
+      monthIdx > 11 ||
+      day < 1 ||
+      day > 31
+    ) {
+      return;
+    }
+    setCurrentYear(year);
+    setCurrentMonth(monthIdx);
+    setSelectedDayState(day);
+  }, []);
+
   const prevMonth = useCallback(() => {
     setCurrentMonth((m) => {
       if (m === 0) {
@@ -746,6 +769,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
             scheduleId: data.scheduleId,
             status: "triggered",
             reminderTime: data.reminderTime,
+            dateKey: data.dateKey,
+            startTime: data.startTime,
           },
         });
 
@@ -1294,6 +1319,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
           profileId: item.profileId || selectedProfileId,
           reminderTime: reminderLabel,
           dateKey: item.dateKey,
+          startTime: startLabel,
         },
         onWebTrigger: () => {
           const dedupKey = `triggered-${item.id}`;
@@ -1310,6 +1336,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
               scheduleId: item.id,
               status: "triggered",
               reminderTime: reminderLabel,
+              dateKey: item.dateKey,
+              startTime: startLabel,
             },
           });
 
@@ -1340,6 +1368,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
             triggerAt: triggerDate.toISOString(),
             reminderTime: reminderLabel,
             notificationId,
+            dateKey: scheduledDateText,
+            startTime: startLabel,
           },
         });
       }
@@ -1610,6 +1640,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
               scheduleId: item.id,
               status: "triggered",
               reminderTime: item.reminderTime || `${reminderMins} Menit Sebelum`,
+              dateKey: item.dateKey,
+              startTime: item.startTime || item.time,
             },
           });
 
@@ -1624,6 +1656,8 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
                 category: "schedule",
                 route: "/schedule",
                 scheduleId: item.id,
+                dateKey: item.dateKey,
+                startTime: item.startTime || item.time,
                 tag: `vorfine-sched-fallback-${item.id}`,
               },
             }).catch(() => {});
@@ -1870,6 +1904,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
       selectedDateKey,
       formattedSelectedDate,
       setSelectedDay,
+      selectDateByKey,
       prevMonth,
       nextMonth,
       monthName,
@@ -1919,6 +1954,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
       selectedDateKey,
       formattedSelectedDate,
       setSelectedDay,
+      selectDateByKey,
       prevMonth,
       nextMonth,
       monthName,
