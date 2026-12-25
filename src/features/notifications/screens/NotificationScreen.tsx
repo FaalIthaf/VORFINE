@@ -15,6 +15,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { NotificationCard } from "../components/NotificationCard";
 import { NotificationFilterBar } from "../components/NotificationFilterBar";
 import { NotificationHeader } from "../components/NotificationHeader";
+import { PushTestModal } from "../components/PushTestModal";
 import {
   BorderRadius,
   Colors,
@@ -42,6 +43,7 @@ export const NotificationScreen: React.FC = () => {
   const [isUnreadOnly, setIsUnreadOnly] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [isPushModalVisible, setIsPushModalVisible] = useState<boolean>(false);
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -226,6 +228,7 @@ export const NotificationScreen: React.FC = () => {
         totalCount={notifications.length}
         onMarkAllRead={handleMarkAllRead}
         onClearAll={handleClearAll}
+        onOpenPushTest={() => setIsPushModalVisible(true)}
       />
 
       {/* Virtualized Notification List (FlatList untuk performa optimal) */}
@@ -249,6 +252,12 @@ export const NotificationScreen: React.FC = () => {
             tintColor={Colors.primary}
           />
         }
+      />
+
+      {/* Modal Pendaftaran Token Push & Uji Push Jarak Jauh */}
+      <PushTestModal
+        visible={isPushModalVisible}
+        onClose={() => setIsPushModalVisible(false)}
       />
 
       {/* Non-blocking Toast Feedback (Web / iOS) */}

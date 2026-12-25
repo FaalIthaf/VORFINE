@@ -1,9 +1,14 @@
+import { loadSecure, saveSecure } from "@/utils/storage";
+import Constants from "expo-constants";
+import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 import {
   emitInAppBanner,
   ImmediateNotificationPayload,
   NOTIFICATION_CHANNELS,
+  PUSH_TOKEN_STORAGE_KEY,
+  PushRegistrationResult,
   ReceivedNotificationEvent,
   ScheduleNotificationPayload,
 } from "./notificationHelpers";
@@ -234,3 +239,94 @@ export const setAppBadgeCount = async (count: number): Promise<void> => {
     // Beberapa launcher Android tidak mendukung badge count API
   }
 };
+
+/**
+ * Mengambil Expo Push Token yang sebelumnya tersimpan di SecureStore.
+ */
+export const getStoredPushToken = async (): Promise<string | null> => {
+  try {
+    return await loadSecure(PUSH_TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Pendaftaran Expo Push Token pada perangkat fisik Android/iOS (Development Build / APK).
+ * Menangani kondisi emulator, izin ditolak, projectId EAS belum diatur, dan Expo Go Android SDK 53+.
+ */
+export const registerForPushNotificationsAsync =
+  async (): Promise<PushRegistrationResult> => {
+    try {
+      configureNotifications();
+      await ensureAndroidChannels();
+
+      if (!Device.isDevice) {
+        return {
+          token: null,
+          status: "unsupported",
+          message:
+            "Pendaftaran Push Token memerlukan perangkat fisik (Android/iOS), bukan emulator/simulator.",
+        };
+      }
+
+      const granted = await requestNotificationPermissions();
+      if (!granted) {
+        return {
+          token: null,
+          status: "denied",
+          message:
+            "Izin notifikasi ditolak. Aktifkan izin notifikasi di Pengaturan perangkat untuk mendaftarkan token.",
+        };
+      }
+
+      const projectId =
+        Constants?.expoConfig?.extra?.eas?.projectId ??
+        Constants?.easConfig?.projectId;
+
+      if (!projectId) {
+        return {
+          token: null,
+          status: "missing_project_id",
+          message:
+            "projectId EAS belum ditemukan di app.json (extra.eas.projectId). Jalankan 'npx eas-cli init' lalu build ulang Development Build / APK.",
+        };
+      }
+
+      const tokenResponse = await Notifications.getExpoPushTokenAsync({
+        projectId,
+      });
+      const token = tokenResponse?.data || null;
+
+      if (!token) {
+        return {
+          token: null,
+          status: "error",
+          message: "Expo Push Token tidak berhasil diperoleh dari server Expo.",
+        };
+      }
+
+      await saveSecure(PUSH_TOKEN_STORAGE_KEY, token);
+
+      return {
+        token,
+        status: "registered",
+        message:
+          "Expo Push Token berhasil didaftarkan dan disimpan aman di perangkat.",
+      };
+    } catch (err: any) {
+      const errMsg = String(err?.message || "");
+      const isExpoGoAndroid =
+        errMsg.toLowerCase().includes("expo go") ||
+        errMsg.toLowerCase().includes("sdk 53");
+
+      return {
+        token: null,
+        status: isExpoGoAndroid ? "unsupported" : "error",
+        message: isExpoGoAndroid
+          ? "Remote push token tidak tersedia di Expo Go Android SDK 53+. Gunakan Development Build / APK EAS untuk mendapatkan Expo Push Token."
+          : errMsg ||
+            "Gagal mendaftarkan Expo Push Token. Pastikan perangkat terhubung ke internet.",
+      };
+    }
+  };

@@ -226,6 +226,137 @@ export interface NotificationNavigationTarget {
   params?: Record<string, string>;
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Pendaftaran Expo Push Token & Pengujian Remote Push (Expo Push API)
+// ─────────────────────────────────────────────────────────────────────────────
+export const EXPO_PUSH_ENDPOINT = "https://exp.host/--/api/v2/push/send";
+export const PUSH_TOKEN_STORAGE_KEY = "vorfine_expo_push_token";
+
+export type PushRegistrationStatus =
+  | "registered"
+  | "unsupported"
+  | "denied"
+  | "missing_project_id"
+  | "error";
+
+export interface PushRegistrationResult {
+  token: string | null;
+  status: PushRegistrationStatus;
+  message: string;
+}
+
+export interface RemotePushTestPayload {
+  to: string;
+  title: string;
+  body: string;
+  channelId?: string;
+  data?: Record<string, any>;
+}
+
+export interface RemotePushTestResult {
+  success: boolean;
+  ticketId?: string;
+  message: string;
+}
+
+export const isValidExpoPushToken = (token: string): boolean => {
+  const trimmed = token.trim();
+  return /^(ExponentPushToken|ExpoPushToken)\[[^\]]+\]$/.test(trimmed);
+};
+
+/**
+ * Mengirim push notification jarak jauh melalui Expo Push API
+ * untuk pengujian langsung pada perangkat fisik Android/iOS.
+ */
+export const sendRemotePushTest = async (
+  payload: RemotePushTestPayload,
+): Promise<RemotePushTestResult> => {
+  const to = payload.to.trim();
+  if (!isValidExpoPushToken(to)) {
+    return {
+      success: false,
+      message:
+        "Format Expo Push Token tidak valid. Contoh: ExponentPushToken[xxxxxx].",
+    };
+  }
+
+  const title = payload.title.trim();
+  const body = payload.body.trim();
+  if (!title || !body) {
+    return {
+      success: false,
+      message: "Judul dan isi pesan notifikasi wajib diisi.",
+    };
+  }
+
+  const controller =
+    typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timeoutId = controller
+    ? setTimeout(() => controller.abort(), 10000)
+    : null;
+
+  try {
+    const response = await fetch(EXPO_PUSH_ENDPOINT, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Accept-Encoding": "gzip, deflate",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        to,
+        sound: "default",
+        title,
+        body,
+        channelId: payload.channelId || NOTIFICATION_CHANNELS.BUDGET,
+        data: payload.data || { category: "notifications", route: "/notifications" },
+      }),
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+
+    const json = await response.json().catch(() => null);
+    if (!response.ok) {
+      return {
+        success: false,
+        message:
+          json?.errors?.[0]?.message ||
+          `Gagal mengirim push notification (HTTP ${response.status}).`,
+      };
+    }
+
+    const ticket = Array.isArray(json?.data) ? json.data[0] : json?.data;
+    if (ticket?.status === "ok") {
+      return {
+        success: true,
+        ticketId: ticket.id,
+        message: `Push notification berhasil dikirim ke Expo Push Service${ticket.id ? ` (Ticket ID: ${ticket.id})` : ""}.`,
+      };
+    }
+
+    return {
+      success: false,
+      message:
+        ticket?.message ||
+        "Expo Push Service menolak pengiriman notifikasi. Pastikan token masih aktif.",
+    };
+  } catch (err: any) {
+    if (err?.name === "AbortError") {
+      return {
+        success: false,
+        message: "Waktu permintaan ke Expo Push Service habis (timeout).",
+      };
+    }
+    return {
+      success: false,
+      message:
+        err?.message ||
+        "Gagal terhubung ke Expo Push Service. Periksa koneksi internet Anda.",
+    };
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
+};
+
 const extractScheduleDateKey = (
   meta: Record<string, any>,
   bodyText: string,
