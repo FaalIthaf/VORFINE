@@ -3,12 +3,15 @@ import { InAppNotificationBanner } from "@/components/InAppNotificationBanner";
 import { AppProvider } from "@/context/AppContext";
 import { AuthProvider, useAuth } from "@/features/auth";
 import {
+  clearLastNotificationResponse,
+  getLastNotificationResponse,
+  registerForPushNotificationsAsync,
   resolveNotificationNavigationTarget,
   subscribeNotificationResponse,
 } from "@/services/notificationService";
 import { Stack, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import React, { useEffect } from "react";
+import React, { useCallback, useEffect, useRef } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
@@ -24,6 +27,8 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
   const { user, loading, isLoading } = useAuth();
   const segments = useSegments();
   const router = useRouter();
+  const handledNotificationIdRef = useRef<string | null>(null);
+  const registeredPushForUserRef = useRef<string | null>(null);
 
   // Pastikan status loading diperiksa dari loading (atau isLoading)
   const isAuthLoading = loading ?? isLoading;
@@ -57,12 +62,22 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
     }
   }, [user, isAuthLoading, inAuthGroup, isLoginPageOrRegister]);
 
-  useEffect(() => {
-    const unsubscribe = subscribeNotificationResponse((response: any) => {
-      if (!user || isAuthLoading) return;
+  const handleNotificationResponse = useCallback(
+    (response: any) => {
+      if (!response || !user || isAuthLoading) return;
       try {
         const content = response?.notification?.request?.content;
         const data = content?.data;
+        const responseId =
+          response?.notification?.request?.identifier ||
+          JSON.stringify(data || "");
+
+        if (responseId && handledNotificationIdRef.current === responseId) {
+          return;
+        }
+        handledNotificationIdRef.current = responseId || String(Date.now());
+        clearLastNotificationResponse();
+
         const target = resolveNotificationNavigationTarget({
           category: data?.category,
           title: content?.title,
@@ -86,9 +101,34 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
       } catch (err) {
         console.warn("[RootLayout] Error memproses respons notifikasi:", err);
       }
-    });
+    },
+    [user, isAuthLoading, router],
+  );
+
+  // Foreground / background notification tap listener
+  useEffect(() => {
+    const unsubscribe = subscribeNotificationResponse(
+      handleNotificationResponse,
+    );
     return unsubscribe;
-  }, [user, isAuthLoading, router]);
+  }, [handleNotificationResponse]);
+
+  // Cold-start notification tap handler (ketika aplikasi dibuka dari kondisi killed)
+  useEffect(() => {
+    if (!user || isAuthLoading || inAuthGroup) return;
+    const lastResponse = getLastNotificationResponse();
+    if (lastResponse) {
+      handleNotificationResponse(lastResponse);
+    }
+  }, [user, isAuthLoading, inAuthGroup, handleNotificationResponse]);
+
+  // Registrasi otomatis Expo Push Token sekali per sesi login pengguna
+  useEffect(() => {
+    if (!user?.id || isAuthLoading) return;
+    if (registeredPushForUserRef.current === user.id) return;
+    registeredPushForUserRef.current = user.id;
+    registerForPushNotificationsAsync().catch(() => {});
+  }, [user?.id, isAuthLoading]);
 
   // Prevent flash of protected dashboard content before auth check completes or redirect fires
   if (isAuthLoading || (!user && !inAuthGroup)) {
@@ -131,10 +171,6 @@ export default function RootLayout() {
                 <Stack.Screen name="finance" options={{ title: "Keuangan" }} />
                 <Stack.Screen name="schedule" options={{ title: "Jadwal" }} />
                 <Stack.Screen
-                  name="location"
-                  options={{ title: "Layanan Lokasi & Peta" }}
-                />
-                <Stack.Screen
                   name="expense"
                   options={{ title: "Detail Pengeluaran" }}
                 />
@@ -160,14 +196,6 @@ export default function RootLayout() {
                 <Stack.Screen
                   name="auth/register"
                   options={{ title: "Daftar Akun" }}
-                />
-                <Stack.Screen
-                  name="auth/fingerprint"
-                  options={{ title: "Verifikasi Sidik Jari" }}
-                />
-                <Stack.Screen
-                  name="auth/face-id"
-                  options={{ title: "Verifikasi Face ID" }}
                 />
                 <Stack.Screen
                   name="camera"

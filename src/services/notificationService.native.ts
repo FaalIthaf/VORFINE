@@ -232,6 +232,23 @@ export const subscribeNotificationResponse = (
   }
 };
 
+export const getLastNotificationResponse = (): unknown | null => {
+  try {
+    configureNotifications();
+    return Notifications.getLastNotificationResponse() ?? null;
+  } catch {
+    return null;
+  }
+};
+
+export const clearLastNotificationResponse = (): void => {
+  try {
+    Notifications.clearLastNotificationResponse();
+  } catch {
+    // Abaikan jika tidak tersedia di runtime saat ini
+  }
+};
+
 export const setAppBadgeCount = async (count: number): Promise<void> => {
   try {
     await Notifications.setBadgeCountAsync(Math.max(0, Math.floor(count)));

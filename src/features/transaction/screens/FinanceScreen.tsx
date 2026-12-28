@@ -8,13 +8,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
 import {
-  CategoryPickerField,
-  EXPENSE_CATEGORIES,
-  INCOME_CATEGORIES,
-} from "../components/CategoryPickerField";
-import { DatePickerField } from "../components/DatePickerField";
-import { ReceiptPhotoField } from "../components/ReceiptPhotoField";
-import {
   Alert,
   Platform,
   Pressable,
@@ -27,6 +20,13 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  CategoryPickerField,
+  EXPENSE_CATEGORIES,
+  INCOME_CATEGORIES,
+} from "../components/CategoryPickerField";
+import { DatePickerField } from "../components/DatePickerField";
+import { ReceiptPhotoField } from "../components/ReceiptPhotoField";
 
 export const FinanceScreen: React.FC = () => {
   const router = useRouter();
@@ -45,7 +45,9 @@ export const FinanceScreen: React.FC = () => {
     setCapturedReceiptUri,
   } = useApp();
 
-  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView> | null>(
+    null,
+  );
   const budgetCardYRef = useRef<number>(0);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handledNotifKeyRef = useRef<string | null>(null);
@@ -119,12 +121,7 @@ export const FinanceScreen: React.FC = () => {
     }
 
     return () => clearTimeout(scrollTimer);
-  }, [
-    params.focusBudget,
-    params.highlightPeriod,
-    params.notifTrigger,
-    router,
-  ]);
+  }, [params.focusBudget, params.highlightPeriod, params.notifTrigger, router]);
 
   // 7. New Transaction Form State (default: Pemasukan on left, Pengeluaran on right)
   const [transType, setTransType] = useState<"income" | "expense">("income");
@@ -208,6 +205,39 @@ export const FinanceScreen: React.FC = () => {
   const isYearlyOver = yearlyLimit > 0 && yearlySpent >= yearlyLimit;
   const isYearlyNear =
     yearlyLimit > 0 && yearlySpent >= yearlyLimit * 0.8 && !isYearlyOver;
+
+  const renderBudgetStatusBadge = (
+    limit: number,
+    isOver: boolean,
+    isNear: boolean,
+  ) => {
+    if (limit <= 0) return null;
+    return (
+      <View
+        style={[
+          styles.annualBadge,
+          {
+            backgroundColor: isOver
+              ? "#FEE2E2"
+              : isNear
+                ? "#FEF3C7"
+                : "#DCFCE7",
+          },
+        ]}
+      >
+        <Text
+          style={[
+            styles.annualBadgeText,
+            {
+              color: isOver ? "#DC2626" : isNear ? "#D97706" : "#16A34A",
+            },
+          ]}
+        >
+          {isOver ? "Over Limit" : isNear ? "Mendekati 80%" : "Terkendali"}
+        </Text>
+      </View>
+    );
+  };
 
   // Save New Transaction
   const handleSaveTransaction = () => {
@@ -418,7 +448,7 @@ export const FinanceScreen: React.FC = () => {
         >
           <View style={styles.cardHeaderRow}>
             <View>
-              <Text style={styles.cardSectionTitle}>Monitoring Anggaran</Text>
+              <Text style={styles.cardSectionTitle}>Penganggaran</Text>
               <Text style={styles.cardSectionSub}>
                 Bulan {financeData.monthName} 2026 & Tahunan
               </Text>
@@ -433,7 +463,9 @@ export const FinanceScreen: React.FC = () => {
                   formatThousandsInput(financeData.monthlyBudget.toString()),
                 );
                 setTempYearlyBudget(
-                  formatThousandsInput((financeData.yearlyBudget || 0).toString()),
+                  formatThousandsInput(
+                    (financeData.yearlyBudget || 0).toString(),
+                  ),
                 );
                 setIsEditingBudget(!isEditingBudget);
               }}
@@ -497,11 +529,19 @@ export const FinanceScreen: React.FC = () => {
               <View
                 style={[
                   styles.progressItem,
-                  highlightedPeriod === "daily" && styles.progressItemHighlighted,
+                  highlightedPeriod === "daily" &&
+                    styles.progressItemHighlighted,
                 ]}
               >
                 <View style={styles.progressHeader}>
-                  <Text style={styles.progressLabel}>Budget Harian</Text>
+                  <View style={styles.annualHeaderTitleRow}>
+                    <Text style={styles.progressLabel}>/ hari</Text>
+                    {renderBudgetStatusBadge(
+                      dailyLimit,
+                      isDailyOver,
+                      isDailyNear,
+                    )}
+                  </View>
                   <Text style={styles.progressValues}>
                     {formatRupiah(dailySpent)} / {formatRupiah(dailyLimit)} (
                     {dailyPercentage}%)
@@ -528,11 +568,19 @@ export const FinanceScreen: React.FC = () => {
               <View
                 style={[
                   styles.progressItem,
-                  highlightedPeriod === "monthly" && styles.progressItemHighlighted,
+                  highlightedPeriod === "monthly" &&
+                    styles.progressItemHighlighted,
                 ]}
               >
                 <View style={styles.progressHeader}>
-                  <Text style={styles.progressLabel}>Budget Bulanan</Text>
+                  <View style={styles.annualHeaderTitleRow}>
+                    <Text style={styles.progressLabel}>/ bulan</Text>
+                    {renderBudgetStatusBadge(
+                      monthlyLimit,
+                      isMonthlyOver,
+                      isMonthlyNear,
+                    )}
+                  </View>
                   <Text style={styles.progressValues}>
                     {formatRupiah(monthlySpent)} / {formatRupiah(monthlyLimit)}{" "}
                     ({monthlyPercentage}%)
@@ -559,46 +607,17 @@ export const FinanceScreen: React.FC = () => {
               <View
                 style={[
                   styles.progressItem,
-                  highlightedPeriod === "yearly" && styles.progressItemHighlighted,
+                  highlightedPeriod === "yearly" &&
+                    styles.progressItemHighlighted,
                 ]}
               >
                 <View style={styles.progressHeader}>
                   <View style={styles.annualHeaderTitleRow}>
-                    <Text style={styles.progressLabel}>
-                      Budget Tahunan (2026)
-                    </Text>
-                    {yearlyLimit > 0 && (
-                      <View
-                        style={[
-                          styles.annualBadge,
-                          {
-                            backgroundColor: isYearlyOver
-                              ? "#FEE2E2"
-                              : isYearlyNear
-                                ? "#FEF3C7"
-                                : "#DCFCE7",
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.annualBadgeText,
-                            {
-                              color: isYearlyOver
-                                ? "#DC2626"
-                                : isYearlyNear
-                                  ? "#D97706"
-                                  : "#16A34A",
-                            },
-                          ]}
-                        >
-                          {isYearlyOver
-                            ? "Over Limit"
-                            : isYearlyNear
-                              ? "Mendekati 80%"
-                              : "Terkendali"}
-                        </Text>
-                      </View>
+                    <Text style={styles.progressLabel}>/ tahun</Text>
+                    {renderBudgetStatusBadge(
+                      yearlyLimit,
+                      isYearlyOver,
+                      isYearlyNear,
                     )}
                   </View>
                   <Text style={styles.progressValues}>
@@ -629,9 +648,6 @@ export const FinanceScreen: React.FC = () => {
         {/* 7. Quick Add Transaction Form (Corrected Layout & Relocated Fields) */}
         <View style={styles.sectionCard}>
           <Text style={styles.cardSectionTitle}>Catat Transaksi Cepat</Text>
-          <Text style={styles.cardSectionSub}>
-            Pemasukan atau pengeluaran langsung disinkronkan ke saldo
-          </Text>
 
           {/* Type Switcher Tabs: Pemasukan di kiri, Pengeluaran di kanan */}
           <View style={styles.typeSwitcherRow}>
@@ -724,6 +740,7 @@ export const FinanceScreen: React.FC = () => {
             receiptUri={transReceiptUri}
             type={transType}
             onOpenCamera={() => router.push(`/camera?mode=${transType}` as any)}
+            onSelectDocument={(uri) => setTransReceiptUri(uri)}
             onRemovePhoto={() => setTransReceiptUri(null)}
           />
 
@@ -914,6 +931,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
+    flexWrap: "wrap",
+    gap: 4,
   },
   annualHeaderTitleRow: {
     flexDirection: "row",

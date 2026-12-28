@@ -42,6 +42,7 @@ export interface ScheduleNotificationPayload {
 
 export interface ReceivedNotificationEvent {
   request?: {
+    identifier?: string;
     content?: {
       title?: string | null;
       body?: string | null;
@@ -221,8 +222,8 @@ export interface NotificationNavigationInput {
 }
 
 export interface NotificationNavigationTarget {
-  type: "schedule" | "budget" | "location" | "notifications";
-  pathname: "/schedule" | "/finance" | "/location" | "/notifications";
+  type: "schedule" | "budget" | "notifications";
+  pathname: "/schedule" | "/finance" | "/notifications";
   params?: Record<string, string>;
 }
 
@@ -449,18 +450,6 @@ export const resolveNotificationNavigationTarget = (
         focusBudget: "true",
         ...(periodType ? { highlightPeriod: periodType } : {}),
       },
-    };
-  }
-
-  if (
-    categoryLower === "lokasi" ||
-    categoryLower === "location" ||
-    explicitRoute === "/location" ||
-    bodyLower.includes("geofence")
-  ) {
-    return {
-      type: "location",
-      pathname: "/location",
     };
   }
 

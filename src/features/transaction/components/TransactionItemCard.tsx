@@ -66,8 +66,12 @@ const TransactionItemCardComponent: React.FC<TransactionItemCardProps> = ({
             ) : null}
             {receiptUri ? (
               <View style={styles.receiptBadge}>
-                <Ionicons name="camera" size={11} color={Colors.primary} />
-                <Text style={styles.receiptBadgeText}>Ada Bukti Foto</Text>
+                <Ionicons
+                  name="document-attach-outline"
+                  size={11}
+                  color={Colors.primary}
+                />
+                <Text style={styles.receiptBadgeText}>Ada Bukti</Text>
               </View>
             ) : null}
           </View>

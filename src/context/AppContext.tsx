@@ -198,6 +198,51 @@ const createDefaultFinanceData = (monthName = "September"): FinanceData => ({
   yearlyBudget: 0,
 });
 
+const computeFinanceSummaryFromTransactions = (
+  txList: TransactionItem[],
+  existing: FinanceData,
+  referenceDate: Date = new Date(),
+): FinanceData => {
+  const curDay = referenceDate.getDate();
+  const curMonth = referenceDate.getMonth();
+  const curYear = referenceDate.getFullYear();
+
+  let totalIncome = 0;
+  let totalExpense = 0;
+  let dailyExpense = 0;
+  let monthlyIncome = 0;
+  let monthlyExpense = 0;
+  let yearlyExpense = 0;
+
+  for (const tx of txList) {
+    const amt = tx.numericAmount ?? parseAmountToNumber(tx.amount);
+    const d = parseTransactionDate(tx);
+    const sameYear = d.getFullYear() === curYear;
+    const sameMonth = sameYear && d.getMonth() === curMonth;
+    const sameDay = sameMonth && d.getDate() === curDay;
+
+    if (tx.type === "income") {
+      totalIncome += amt;
+      if (sameMonth) monthlyIncome += amt;
+    } else {
+      totalExpense += amt;
+      if (sameDay) dailyExpense += amt;
+      if (sameMonth) monthlyExpense += amt;
+      if (sameYear) yearlyExpense += amt;
+    }
+  }
+
+  return {
+    ...existing,
+    monthName: INDONESIAN_MONTHS[curMonth],
+    totalBalance: Math.max(0, totalIncome - totalExpense),
+    monthlyIncome,
+    dailyExpense,
+    monthlyExpense,
+    yearlyExpense,
+  };
+};
+
 const MAX_NOTIFICATION_HISTORY = 100;
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -412,48 +457,15 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
 
               // Hitung ulang total saldo & ringkasan keuangan dari transaksi Supabase
               const nowDate = new Date();
-              const curDay = nowDate.getDate();
-              const curMonth = nowDate.getMonth();
-              const curYear = nowDate.getFullYear();
-
-              let totalIncome = 0;
-              let totalExpense = 0;
-              let dailyExpense = 0;
-              let monthlyIncome = 0;
-              let monthlyExpense = 0;
-              let yearlyExpense = 0;
-
-              mappedTx.forEach((tx) => {
-                const amt = tx.numericAmount || 0;
-                const d = parseTransactionDate(tx);
-                const sameYear = d.getFullYear() === curYear;
-                const sameMonth = sameYear && d.getMonth() === curMonth;
-                const sameDay = sameMonth && d.getDate() === curDay;
-
-                if (tx.type === "income") {
-                  totalIncome += amt;
-                  if (sameMonth) monthlyIncome += amt;
-                } else {
-                  totalExpense += amt;
-                  if (sameDay) dailyExpense += amt;
-                  if (sameMonth) monthlyExpense += amt;
-                  if (sameYear) yearlyExpense += amt;
-                }
-              });
-
               const existingFin =
                 loadedFinance[profileId] ||
-                createDefaultFinanceData(INDONESIAN_MONTHS[curMonth]);
+                createDefaultFinanceData(INDONESIAN_MONTHS[nowDate.getMonth()]);
 
-              loadedFinance[profileId] = {
-                ...existingFin,
-                monthName: INDONESIAN_MONTHS[curMonth],
-                totalBalance: Math.max(0, totalIncome - totalExpense),
-                monthlyIncome,
-                dailyExpense,
-                monthlyExpense,
-                yearlyExpense,
-              };
+              loadedFinance[profileId] = computeFinanceSummaryFromTransactions(
+                mappedTx,
+                existingFin,
+                nowDate,
+              );
 
               await saveData(txKey, loadedTx);
               await saveData(financeKey, loadedFinance);
@@ -517,20 +529,30 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
           }
         }
 
-        // Pastikan jika tidak ada transaksi sama sekali pada profil aktif, saldo & ringkasan kembali 0
-        const activeProfileId = loadedSelected || "1";
-        const activeTxList = loadedTx[activeProfileId] || [];
-        if (activeTxList.length === 0 && loadedFinance[activeProfileId]) {
-          const curMonthName = INDONESIAN_MONTHS[new Date().getMonth()];
-          loadedFinance[activeProfileId] = {
-            ...loadedFinance[activeProfileId],
-            monthName: curMonthName,
-            totalBalance: 0,
-            monthlyIncome: 0,
-            dailyExpense: 0,
-            monthlyExpense: 0,
-            yearlyExpense: 0,
-          };
+        // Hitung ulang ringkasan keuangan semua profil dari transaksi lokal sesuai tanggal hari ini
+        // agar pemakaian harian/bulanan/tahunan tetap akurat dan otomatis reset walau offline
+        const nowForSummary = new Date();
+        const profileIdsToSync = new Set<string>([
+          ...loadedProfiles.map((p) => p.id),
+          ...Object.keys(loadedFinance),
+          ...Object.keys(loadedTx),
+        ]);
+        let financeRecomputed = false;
+        profileIdsToSync.forEach((pId) => {
+          if (!pId) return;
+          const existingFin =
+            loadedFinance[pId] ||
+            createDefaultFinanceData(
+              INDONESIAN_MONTHS[nowForSummary.getMonth()],
+            );
+          loadedFinance[pId] = computeFinanceSummaryFromTransactions(
+            loadedTx[pId] || [],
+            existingFin,
+            nowForSummary,
+          );
+          financeRecomputed = true;
+        });
+        if (financeRecomputed) {
           await saveData(financeKey, loadedFinance);
         }
 
@@ -579,10 +601,25 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
     };
   }, [profiles, selectedProfileId, user?.fullName]);
 
-  const activeFinanceData =
-    financeByProfile[selectedProfileId] || createDefaultFinanceData(INDONESIAN_MONTHS[new Date().getMonth()]);
+  const currentDayKey = `${currentTime.getFullYear()}-${currentTime.getMonth()}-${currentTime.getDate()}`;
 
-  const activeTransactions = transactionsByProfile[selectedProfileId] || [];
+  const activeTransactions = useMemo(
+    () => transactionsByProfile[selectedProfileId] || [],
+    [transactionsByProfile, selectedProfileId],
+  );
+
+  const activeFinanceData = useMemo(() => {
+    const [y, m, d] = currentDayKey.split("-").map(Number);
+    const refDate = new Date(y, m, d);
+    const baseFinance =
+      financeByProfile[selectedProfileId] ||
+      createDefaultFinanceData(INDONESIAN_MONTHS[refDate.getMonth()]);
+    return computeFinanceSummaryFromTransactions(
+      activeTransactions,
+      baseFinance,
+      refDate,
+    );
+  }, [financeByProfile, selectedProfileId, activeTransactions, currentDayKey]);
 
   const activeSchedules = schedulesByProfile[selectedProfileId] || [];
 
@@ -825,7 +862,32 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
           saveData(getAccountKey(STORAGE_KEYS.SCHEDULES), updated);
           return updated;
         });
+        return;
       }
+
+      // Catat notifikasi remote push / eksternal yang diterima saat aplikasi aktif (foreground)
+      if (typeof data?.tag === "string" && data.tag.startsWith("vorfine-budget-")) {
+        return;
+      }
+
+      const title = notification.request?.content?.title || "";
+      const body = notification.request?.content?.body || "";
+      if (!title && !body) return;
+
+      const pushDedupKey = notification.request?.identifier
+        ? `rx-${notification.request.identifier}`
+        : `rx-${title}-${body}`;
+      if (triggeredScheduleAlerts.current.has(pushDedupKey)) return;
+      triggeredScheduleAlerts.current.add(pushDedupKey);
+
+      addNotification({
+        title: title || "Notifikasi VORFÍNE",
+        body,
+        message: body,
+        category: data?.category === "schedule" ? "schedule" : "budget",
+        profileId: data?.profileId || selectedProfileId,
+        meta: data,
+      });
     });
 
     return unsubscribe;
@@ -1010,19 +1072,33 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
       }
 
       const currentFin =
-        financeByProfile[selectedProfileId] || createDefaultFinanceData(INDONESIAN_MONTHS[new Date().getMonth()]);
+        financeByProfile[selectedProfileId] ||
+        createDefaultFinanceData(INDONESIAN_MONTHS[now.getMonth()]);
+      const currentList = transactionsByProfile[selectedProfileId] || [];
 
-      let updatedFin = { ...currentFin };
+      const localId = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+      const newItem: TransactionItem = {
+        id: localId,
+        title: item.title,
+        note: item.note,
+        date: formattedDate,
+        amount: formatRupiah(item.amount),
+        balance: "",
+        type: item.type,
+        category: item.category,
+        rawDate,
+        timestamp,
+        numericAmount: item.amount,
+        profileId: selectedProfileId,
+        receiptUri: item.receiptUri,
+      };
 
-      if (item.type === "income") {
-        updatedFin.totalBalance += item.amount;
-        updatedFin.monthlyIncome += item.amount;
-      } else {
-        updatedFin.totalBalance = Math.max(0, updatedFin.totalBalance - item.amount);
-        updatedFin.dailyExpense += item.amount;
-        updatedFin.monthlyExpense += item.amount;
-        updatedFin.yearlyExpense = (updatedFin.yearlyExpense || 0) + item.amount;
-      }
+      const updatedFin = computeFinanceSummaryFromTransactions(
+        [newItem, ...currentList],
+        currentFin,
+        now,
+      );
+      newItem.balance = `Saldo: ${updatedFin.totalBalance.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".")},00`;
 
       setFinanceByProfile((prev) => {
         const nextFinMap = {
@@ -1032,23 +1108,6 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
         saveData(getAccountKey(STORAGE_KEYS.FINANCE), nextFinMap);
         return nextFinMap;
       });
-
-      const localId = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
-      const newItem: TransactionItem = {
-        id: localId,
-        title: item.title,
-        note: item.note,
-        date: formattedDate,
-        amount: formatRupiah(item.amount),
-        balance: `Saldo: ${updatedFin.totalBalance.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".")},00`,
-        type: item.type,
-        category: item.category,
-        rawDate,
-        timestamp,
-        numericAmount: item.amount,
-        profileId: selectedProfileId,
-        receiptUri: item.receiptUri,
-      };
 
       setTransactionsByProfile((prev) => {
         const updated = {
@@ -1105,7 +1164,14 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
         );
       }
     },
-    [financeByProfile, selectedProfileId, checkBudgetThresholds, getAccountKey, user?.id],
+    [
+      financeByProfile,
+      transactionsByProfile,
+      selectedProfileId,
+      checkBudgetThresholds,
+      getAccountKey,
+      user?.id,
+    ],
   );
 
   const updateTransaction = useCallback(
@@ -1128,44 +1194,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
         oldItem.numericAmount ?? parseAmountToNumber(oldItem.amount);
       const newAmount =
         updated.amount !== undefined ? updated.amount : oldAmount;
-      const diff = newAmount - oldAmount;
-
-      const currentFin =
-        financeByProfile[selectedProfileId] ||
-        createDefaultFinanceData(INDONESIAN_MONTHS[new Date().getMonth()]);
-      let updatedFin = { ...currentFin };
-
-      if (diff !== 0) {
-        if (oldItem.type === "income") {
-          updatedFin.totalBalance = Math.max(0, updatedFin.totalBalance + diff);
-          updatedFin.monthlyIncome = Math.max(
-            0,
-            updatedFin.monthlyIncome + diff,
-          );
-        } else {
-          updatedFin.totalBalance = Math.max(0, updatedFin.totalBalance - diff);
-          updatedFin.dailyExpense = Math.max(0, updatedFin.dailyExpense + diff);
-          updatedFin.monthlyExpense = Math.max(
-            0,
-            updatedFin.monthlyExpense + diff,
-          );
-          updatedFin.yearlyExpense = Math.max(
-            0,
-            (updatedFin.yearlyExpense || 0) + diff,
-          );
-        }
-
-        setFinanceByProfile((prev) => {
-          const nextFinMap = {
-            ...prev,
-            [selectedProfileId]: updatedFin,
-          };
-          saveData(getAccountKey(STORAGE_KEYS.FINANCE), nextFinMap);
-          return nextFinMap;
-        });
-      }
 
       const now = new Date();
+      const currentFin =
+        financeByProfile[selectedProfileId] ||
+        createDefaultFinanceData(INDONESIAN_MONTHS[now.getMonth()]);
+
       let formattedDate = oldItem.date;
       let rawDate = oldItem.rawDate;
       let timestamp = oldItem.timestamp;
@@ -1190,31 +1224,58 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
         updated.receiptUri !== undefined
           ? updated.receiptUri || undefined
           : oldItem.receiptUri;
+
+      const prevFin = computeFinanceSummaryFromTransactions(
+        currentList,
+        currentFin,
+        now,
+      );
+
+      const provisionalList = currentList.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              title: nextTitle,
+              note: nextNote,
+              category: nextCategory,
+              date: formattedDate,
+              rawDate,
+              timestamp,
+              numericAmount: newAmount,
+              amount: formatRupiah(newAmount),
+              receiptUri: nextReceiptUri,
+            }
+          : item,
+      );
+
+      const updatedFin = computeFinanceSummaryFromTransactions(
+        provisionalList,
+        currentFin,
+        now,
+      );
+
       const nextBalance =
-        diff !== 0
+        updatedFin.totalBalance !== prevFin.totalBalance
           ? `Saldo: ${updatedFin.totalBalance.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".")},00`
           : oldItem.balance;
+
+      const nextList = provisionalList.map((item) =>
+        item.id === id ? { ...item, balance: nextBalance } : item,
+      );
+
+      setFinanceByProfile((prev) => {
+        const nextFinMap = {
+          ...prev,
+          [selectedProfileId]: updatedFin,
+        };
+        saveData(getAccountKey(STORAGE_KEYS.FINANCE), nextFinMap);
+        return nextFinMap;
+      });
 
       setTransactionsByProfile((prev) => {
         const updatedMap = {
           ...prev,
-          [selectedProfileId]: (prev[selectedProfileId] || []).map((item) =>
-            item.id === id
-              ? {
-                  ...item,
-                  title: nextTitle,
-                  note: nextNote,
-                  category: nextCategory,
-                  date: formattedDate,
-                  rawDate,
-                  timestamp,
-                  numericAmount: newAmount,
-                  amount: formatRupiah(newAmount),
-                  balance: nextBalance,
-                  receiptUri: nextReceiptUri,
-                }
-              : item,
-          ),
+          [selectedProfileId]: nextList,
         };
         saveData(getAccountKey(STORAGE_KEYS.TRANSACTIONS), updatedMap);
         return updatedMap;
@@ -1240,7 +1301,12 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
         });
       }
 
-      if (oldItem.type === "expense" && diff > 0) {
+      if (
+        oldItem.type === "expense" &&
+        (updatedFin.dailyExpense !== prevFin.dailyExpense ||
+          updatedFin.monthlyExpense !== prevFin.monthlyExpense ||
+          (updatedFin.yearlyExpense || 0) !== (prevFin.yearlyExpense || 0))
+      ) {
         checkBudgetThresholds(
           updatedFin.dailyExpense,
           updatedFin.monthlyExpense,
@@ -1264,33 +1330,20 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
 
   const deleteTransaction = useCallback(
     (id: string) => {
-      const targetItem = (transactionsByProfile[selectedProfileId] || []).find(
-        (item) => item.id === id,
-      );
+      const currentList = transactionsByProfile[selectedProfileId] || [];
+      const targetItem = currentList.find((item) => item.id === id);
+      const nextList = currentList.filter((item) => item.id !== id);
 
       if (targetItem) {
-        const amt =
-          targetItem.numericAmount ?? parseAmountToNumber(targetItem.amount);
+        const now = new Date();
         const currentFin =
           financeByProfile[selectedProfileId] ||
-          createDefaultFinanceData(INDONESIAN_MONTHS[new Date().getMonth()]);
-        let updatedFin = { ...currentFin };
-
-        if (targetItem.type === "income") {
-          updatedFin.totalBalance = Math.max(0, updatedFin.totalBalance - amt);
-          updatedFin.monthlyIncome = Math.max(0, updatedFin.monthlyIncome - amt);
-        } else {
-          updatedFin.totalBalance += amt;
-          updatedFin.dailyExpense = Math.max(0, updatedFin.dailyExpense - amt);
-          updatedFin.monthlyExpense = Math.max(
-            0,
-            updatedFin.monthlyExpense - amt,
-          );
-          updatedFin.yearlyExpense = Math.max(
-            0,
-            (updatedFin.yearlyExpense || 0) - amt,
-          );
-        }
+          createDefaultFinanceData(INDONESIAN_MONTHS[now.getMonth()]);
+        const updatedFin = computeFinanceSummaryFromTransactions(
+          nextList,
+          currentFin,
+          now,
+        );
 
         setFinanceByProfile((prev) => {
           const nextFinMap = {
@@ -1300,14 +1353,24 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
           saveData(getAccountKey(STORAGE_KEYS.FINANCE), nextFinMap);
           return nextFinMap;
         });
+
+        if (targetItem.type === "expense") {
+          checkBudgetThresholds(
+            updatedFin.dailyExpense,
+            updatedFin.monthlyExpense,
+            updatedFin.yearlyExpense || 0,
+            updatedFin.dailyBudget,
+            updatedFin.monthlyBudget,
+            updatedFin.yearlyBudget || 0,
+            selectedProfileId,
+          );
+        }
       }
 
       setTransactionsByProfile((prev) => {
         const updated = {
           ...prev,
-          [selectedProfileId]: (prev[selectedProfileId] || []).filter(
-            (item) => item.id !== id,
-          ),
+          [selectedProfileId]: nextList,
         };
         saveData(getAccountKey(STORAGE_KEYS.TRANSACTIONS), updated);
         return updated;
@@ -1324,6 +1387,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
       transactionsByProfile,
       financeByProfile,
       selectedProfileId,
+      checkBudgetThresholds,
       getAccountKey,
       user?.id,
     ],
@@ -1878,12 +1942,17 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
         const updated = { ...cur, ...data };
 
         // Check if updating budget limits adjusts or crosses any 10% threshold (deferred outside state updater)
-        const snapDaily = updated.dailyExpense;
-        const snapMonthly = updated.monthlyExpense;
-        const snapYearly = updated.yearlyExpense || 0;
-        const snapDailyLimit = updated.dailyBudget;
-        const snapMonthlyLimit = updated.monthlyBudget;
-        const snapYearlyLimit = updated.yearlyBudget || 0;
+        const recomputed = computeFinanceSummaryFromTransactions(
+          transactionsByProfile[selectedProfileId] || [],
+          updated,
+          new Date(),
+        );
+        const snapDaily = recomputed.dailyExpense;
+        const snapMonthly = recomputed.monthlyExpense;
+        const snapYearly = recomputed.yearlyExpense || 0;
+        const snapDailyLimit = recomputed.dailyBudget;
+        const snapMonthlyLimit = recomputed.monthlyBudget;
+        const snapYearlyLimit = recomputed.yearlyBudget || 0;
         const snapProfileId = selectedProfileId;
         const tId = setTimeout(() => {
           pendingTimeoutsRef.current.delete(tId);
@@ -1901,7 +1970,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
 
         const newMap = {
           ...prev,
-          [selectedProfileId]: updated,
+          [selectedProfileId]: recomputed,
         };
         saveData(getAccountKey(STORAGE_KEYS.FINANCE), newMap);
 
@@ -1913,9 +1982,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
         ) {
           upsertSupabaseBudget(
             {
-              dailyBudget: updated.dailyBudget,
-              monthlyBudget: updated.monthlyBudget,
-              yearlyBudget: updated.yearlyBudget || 0,
+              dailyBudget: recomputed.dailyBudget,
+              monthlyBudget: recomputed.monthlyBudget,
+              yearlyBudget: recomputed.yearlyBudget || 0,
             },
             user.id,
           ).catch(() => {});
@@ -1924,7 +1993,13 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
         return newMap;
       });
     },
-    [selectedProfileId, checkBudgetThresholds, getAccountKey, user?.id],
+    [
+      selectedProfileId,
+      transactionsByProfile,
+      checkBudgetThresholds,
+      getAccountKey,
+      user?.id,
+    ],
   );
 
   const contextValue = useMemo<AppContextType>(

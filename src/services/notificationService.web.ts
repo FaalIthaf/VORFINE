@@ -129,6 +129,10 @@ export const subscribeNotificationResponse = (
   return () => {};
 };
 
+export const getLastNotificationResponse = (): unknown | null => null;
+
+export const clearLastNotificationResponse = (): void => {};
+
 export const setAppBadgeCount = async (_count: number): Promise<void> => {
   // Tidak didukung standar di semua browser desktop
 };

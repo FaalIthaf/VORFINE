@@ -558,6 +558,7 @@ export const ExpenseDetailScreen: React.FC = () => {
                 setIsAddModalVisible(false);
                 router.push("/camera?mode=expense" as any);
               }}
+              onSelectDocument={(uri) => setNewReceiptUri(uri)}
               onRemovePhoto={() => setNewReceiptUri(null)}
             />
 
