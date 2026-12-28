@@ -73,7 +73,6 @@
     ],
     "experiments": {
       "typedRoutes": true,
-      "asyncRoutes": false,
       "reactCompiler": true
     },
     "extra": {
@@ -82,9 +81,8 @@
         "asyncRoutes": false
       },
       "eas": {
-        "projectId": "eb1a8455-f967-4d53-a9b0-0758ba8cd4bb"
+        "projectId": "2c671239-c555-4ac9-812a-8f2bd7a43748"
       }
-    },
-    "owner": "mukasi"
+    }
   }
 }
