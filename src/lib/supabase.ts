@@ -8,7 +8,11 @@ import { Platform } from "react-native";
 const supabaseUrl = SUPABASE_URL;
 const supabasePublishableKey = SUPABASE_PUBLISHABLE_KEY;
 
-if (!supabaseUrl || !supabasePublishableKey) {
+export const isSupabaseConfigured = Boolean(
+  supabaseUrl && supabasePublishableKey,
+);
+
+if (!isSupabaseConfigured) {
   logger.warn(
     "[Supabase] Kredensial EXPO_PUBLIC_SUPABASE_URL atau EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY tidak ditemukan pada file .env"
   );
@@ -46,13 +50,18 @@ export const ExpoSecureStoreAdapter = {
 };
 
 // 3. Create Client: Singleton instance Supabase dengan auth.storage SecureStore
-export const supabase = createClient(supabaseUrl, supabasePublishableKey, {
-  auth: {
-    storage: ExpoSecureStoreAdapter,
-    autoRefreshToken: true,
-    persistSession: true,
-    detectSessionInUrl: false,
+// Menggunakan fallback placeholder agar aplikasi tidak crash saat clone bersih tanpa .env
+export const supabase = createClient(
+  supabaseUrl || "https://placeholder.supabase.co",
+  supabasePublishableKey || "placeholder-publishable-key",
+  {
+    auth: {
+      storage: ExpoSecureStoreAdapter,
+      autoRefreshToken: isSupabaseConfigured,
+      persistSession: isSupabaseConfigured,
+      detectSessionInUrl: false,
+    },
   },
-});
+);
 
 export default supabase;

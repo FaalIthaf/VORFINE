@@ -3,6 +3,7 @@
     "name": "VORFINE",
     "slug": "VORFINE",
     "version": "1.0.0",
+    "description": "Aplikasi pencatat keuangan pribadi, monitoring anggaran otomatis, dan pengelola jadwal harian berbasis React Native Expo & Supabase.",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "vorfine",

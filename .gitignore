@@ -2,12 +2,21 @@
 
 # dependencies
 node_modules/
+vendor/
+.venv/
+__pycache__/
 
 # Expo
 .expo/
 dist/
+build/
 web-build/
 expo-env.d.ts
+
+# Binary Releases (upload APK/AAB ke GitHub Releases, bukan git push!)
+*.apk
+*.aab
+*.ipa
 
 # Native
 .kotlin/
@@ -22,6 +31,7 @@ expo-env.d.ts
 .metro-health-check*
 
 # debug
+*.log
 npm-debug.*
 yarn-debug.*
 yarn-error.*
@@ -32,6 +42,8 @@ yarn-error.*
 
 # local env files
 .env
+.env.local
+.env.production
 .env*.local
 
 # typescript

@@ -1,5 +1,3 @@
-import { Platform } from "react-native";
-
 /**
  * Konfigurasi Lingkungan Terpusat VORFÍNE (Development vs Production).
  * Semua kredensial publik dibaca dari environment variable EXPO_PUBLIC_*.
@@ -37,17 +35,6 @@ export const ensureHttpsInProd = (url: string): string => {
   return cleaned;
 };
 
-export const getDefaultApiBaseUrl = (devLocalIp: string): string => {
-  if (ENV_API_BASE_URL) {
-    return ensureHttpsInProd(ENV_API_BASE_URL);
-  }
-  if (IS_PROD) {
-    // Pada build produksi, gunakan Supabase / endpoint HTTPS yang dikonfigurasi di .env
-    return "";
-  }
-  if (Platform.OS === "web" && typeof window !== "undefined") {
-    const host = window.location.hostname || "localhost";
-    return `http://${host}:5000`;
-  }
-  return `http://${devLocalIp}:5000`;
+export const getDefaultApiBaseUrl = (): string => {
+  return ENV_API_BASE_URL ? ensureHttpsInProd(ENV_API_BASE_URL) : "";
 };

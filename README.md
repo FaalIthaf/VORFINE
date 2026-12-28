@@ -1,56 +1,62 @@
-# Welcome to your Expo app 👋
+# VORFÍNE
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Aplikasi pencatat keuangan pribadi, monitoring anggaran otomatis (harian, bulanan, dan tahunan), serta pengelola jadwal harian berbasis mobile (React Native Expo) yang terhubung dengan Supabase. Dibangun untuk membantu mahasiswa dan pengguna umum mengontrol arus kas, menyimpan bukti transaksi (foto/dokumen), dan menerima pengingat jadwal maupun peringatan batas anggaran secara real-time.
 
-## Get started
+## Tech Stack
 
-1. Install dependencies
+- **Framework:** React Native `0.88.2` + Expo SDK `58` + Expo Router + TypeScript
+- **Backend & Database:** Supabase Auth & PostgreSQL (HTTPS publik 24/7)
+- **Local Persistence:** `expo-secure-store` (native) & `localStorage` fallback (web)
+- **Device Access & Notifikasi:**
+  - `expo-camera` — memotret foto bukti pemasukan & pengeluaran
+  - `expo-document-picker` — melampirkan file bukti transaksi (gambar/PDF, opsional)
+  - `expo-notifications` — notifikasi lokal, terjadwal, remote push, dan navigasi cold-start
+  - `expo-device` — verifikasi perangkat fisik untuk pendaftaran Expo Push Token
+
+## Akun Demo (Wajib Aktif)
+
+> Pastikan akun demo di bawah ini sudah dibuat dan aktif di Supabase Auth serta sudah terisi data transaksi, jadwal, dan anggaran sebelum pengumpulan akhir.
+
+| Role          | Email                   | Password         |
+| :------------ | :---------------------- | :--------------- |
+| Pengguna Demo | `demovorfine@gmail.com` | `demovorfine123` |
+
+## Fitur Utama
+
+- **Jurnal harian**, dimana pengguna bisa melihat surplus atau defisit keuangan per harinya dalam tampilan kalender bulanan.
+- **Pencatatan pemasukan & pengeluaran**, bisa tambah, edit, atau hapus transaksi dengan kategori, tanggal, dan nominal yang langsung otomatis terformat ke Rupiah.
+- **Bukti transaksi (kamera & pilih dokumen)**, pengguna bisa foto struk/nota langsung pakai kamera atau melampirkan file gambar/PDF secara opsional supaya ingat uangnya didapat dari mana dan dipakai untuk apa.
+- **Penganggaran (budgeting)**, untuk menentukan batas budget harian, bulanan, dan tahunan agar pengeluaran lebih terkontrol dan tidak bocor, lengkap dengan status terkendali / mendekati batas / over limit yang otomatis reset tiap hari.
+- **Jadwal harian**, untuk mencatat dan menata kegiatan sehari-hari lengkap dengan jam dan tanda selesai.
+- **Pengingat & notifikasi**, untuk mengingatkan jadwal yang akan datang serta memberi peringatan otomatis kalau pengeluaran mulai mendekati atau melewati budget.
+- **Akun & sinkronisasi cloud**, data transaksi, anggaran, dan jadwal tersimpan aman di akun masing-masing lewat Supabase jadi bisa tetap sinkron saat login di perangkat berbeda.
+
+## Cara Menjalankan Lokal
+
+1. Salin template konfigurasi environment:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   Lalu isi nilai `EXPO_PUBLIC_SUPABASE_URL` dan `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` dengan kredensial proyek Supabase Anda.
+
+2. Instal dependency:
 
    ```bash
    npm install
    ```
 
-2. Start the app
+3. Jalankan server development Expo:
 
    ```bash
    npx expo start
    ```
 
-In the output, you'll find options to open the app in a
+## Video Marketing & Pameran
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+- **Instagram (Publik):** `https://www.instagram.com/reel/DhR8Y7dAXs_/?utm_source=ig_web_copy_link&bqrl=NTc4MTIwNjQ2YQ==` _(wajib mode Publik & mention/tag `gitkarya.rajatransform.com`)_
 
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+## Rilis APK & Web Preview (Khusus Mobile)
 
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
-```
-
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
-
-### Other setup steps
-
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+- Unduh **`app.apk`** (hasil `eas build -p android --profile preview`) dan **`web-dist.zip`** (isi folder `dist/` hasil `npm run export:web`) versi terbaru pada halaman **GitHub Releases** repository ini.

@@ -5,18 +5,16 @@
  * serta integrasi DummyJSON API untuk Modul 3.
  */
 
+import { getDefaultApiBaseUrl, REQUEST_TIMEOUT_MS } from "@/config/env";
+import { logger } from "@/utils/logger";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 import {
   ActivityDTO,
-  CreateActivityDTO,
-  CreateTransactionDTO,
   LoginResponseDTO,
   ProgramDTO,
-  TransactionDTO,
+  TransactionDTO
 } from "../models";
-import { getDefaultApiBaseUrl, REQUEST_TIMEOUT_MS } from "@/config/env";
-import { logger } from "@/utils/logger";
 import { supabase } from "./supabase";
 
 // ============================================================================
@@ -39,11 +37,9 @@ export interface Modul3UserDTO {
 // 1. URL Tunnel Publik (Opsional jika menggunakan backend remote)
 export const TUNNEL_URL: string = "";
 
-// 2. IP Laptop Server di Jaringan Wi-Fi Lokal
-export const LOCAL_IP = "172.16.40.3";
-
 /**
- * Mengambil Base URL secara cerdas
+ * Mengambil Base URL backend API eksternal dari environment variable (HTTPS).
+ * Backend utama VORFÍNE menggunakan Supabase.
  */
 export function getBaseUrl(): string {
   const tunnel = String(TUNNEL_URL || "").trim();
@@ -51,7 +47,7 @@ export function getBaseUrl(): string {
     return tunnel.replace(/\/+$/, "");
   }
 
-  return getDefaultApiBaseUrl(LOCAL_IP);
+  return getDefaultApiBaseUrl();
 }
 
 /**
@@ -367,7 +363,9 @@ export function fetchWithCustomPromise(
             balanceAfter: 2000000,
           }),
         );
-        logger.debug("OUTPUT RESOLVE APISERVICE", { count: mappedObjects.length });
+        logger.debug("OUTPUT RESOLVE APISERVICE", {
+          count: mappedObjects.length,
+        });
         resolve(mappedObjects);
       })
 
@@ -613,7 +611,7 @@ export async function registerUser(payload: {
  * Mengambil transaksi milik pengguna aktif (user_id = user.id) diurutkan dari yang terbaru (created_at DESC).
  */
 export async function fetchSupabaseTransactions(
-  userId?: string
+  userId?: string,
 ): Promise<TransactionDTO[]> {
   try {
     let query = supabase
@@ -628,20 +626,30 @@ export async function fetchSupabaseTransactions(
     const { data, error } = await query;
 
     if (error) {
-      console.warn("[apiService] Supabase SELECT transactions warning:", error.message);
+      console.warn(
+        "[apiService] Supabase SELECT transactions warning:",
+        error.message,
+      );
       throw new Error(error.message);
     }
 
     return (data || []).map((row: any): TransactionDTO => {
       const rawBal = row.balance ? String(row.balance).trim() : "";
-      const balIntPart = rawBal ? rawBal.split(",")[0].replace(/[^0-9]/g, "") : "";
+      const balIntPart = rawBal
+        ? rawBal.split(",")[0].replace(/[^0-9]/g, "")
+        : "";
       return {
         id: String(row.id),
         title: row.title || "Transaksi",
-        amount: typeof row.amount === "number" ? row.amount : parseFloat(row.amount) || 0,
+        amount:
+          typeof row.amount === "number"
+            ? row.amount
+            : parseFloat(row.amount) || 0,
         type: row.type === "income" ? "income" : "expense",
         category: row.category || "Lainnya",
-        date: row.date || new Date(row.created_at || Date.now()).toISOString().split("T")[0],
+        date:
+          row.date ||
+          new Date(row.created_at || Date.now()).toISOString().split("T")[0],
         description: row.note || row.description || "",
         status: "completed",
         balanceAfter: balIntPart ? parseInt(balIntPart, 10) || 0 : 0,
@@ -667,14 +675,16 @@ export async function insertSupabaseTransaction(
     note?: string;
     balance?: string;
   },
-  userId?: string
+  userId?: string,
 ): Promise<TransactionDTO> {
   try {
     const targetUserId =
       userId || (await supabase.auth.getUser()).data.user?.id;
 
     if (!targetUserId) {
-      throw new Error("Pengguna belum terautentikasi (user_id tidak ditemukan).");
+      throw new Error(
+        "Pengguna belum terautentikasi (user_id tidak ditemukan).",
+      );
     }
 
     const { data, error } = await supabase
@@ -685,7 +695,9 @@ export async function insertSupabaseTransaction(
           title: payload.title.trim(),
           amount: payload.amount,
           type: payload.type,
-          category: payload.category || (payload.type === "income" ? "Pemasukan" : "Pengeluaran"),
+          category:
+            payload.category ||
+            (payload.type === "income" ? "Pemasukan" : "Pengeluaran"),
           date: payload.date,
           note: payload.note || "",
           balance: payload.balance || "",
@@ -695,7 +707,10 @@ export async function insertSupabaseTransaction(
       .single();
 
     if (error) {
-      console.error("[apiService] Supabase INSERT transaction error:", error.message);
+      console.error(
+        "[apiService] Supabase INSERT transaction error:",
+        error.message,
+      );
       throw new Error(error.message);
     }
 
@@ -726,7 +741,7 @@ const isValidUuid = (value: string): boolean => UUID_REGEX.test(value.trim());
  */
 export async function deleteSupabaseTransaction(
   transactionId: string,
-  userId?: string
+  userId?: string,
 ): Promise<void> {
   try {
     if (!isValidUuid(transactionId)) {
@@ -740,7 +755,10 @@ export async function deleteSupabaseTransaction(
 
     const { error } = await query;
     if (error) {
-      console.error("[apiService] Supabase DELETE transaction error:", error.message);
+      console.error(
+        "[apiService] Supabase DELETE transaction error:",
+        error.message,
+      );
       throw new Error(error.message);
     }
   } catch (err: any) {
@@ -763,7 +781,7 @@ export async function updateSupabaseTransaction(
     note?: string;
     balance?: string;
   },
-  userId?: string
+  userId?: string,
 ): Promise<void> {
   try {
     if (!isValidUuid(transactionId)) {
@@ -772,7 +790,8 @@ export async function updateSupabaseTransaction(
     const updateFields: Record<string, any> = {};
     if (payload.title !== undefined) updateFields.title = payload.title.trim();
     if (payload.amount !== undefined) updateFields.amount = payload.amount;
-    if (payload.category !== undefined) updateFields.category = payload.category;
+    if (payload.category !== undefined)
+      updateFields.category = payload.category;
     if (payload.date !== undefined) updateFields.date = payload.date;
     if (payload.note !== undefined) updateFields.note = payload.note;
     if (payload.balance !== undefined) updateFields.balance = payload.balance;
@@ -790,7 +809,10 @@ export async function updateSupabaseTransaction(
 
     const { error } = await query;
     if (error) {
-      console.error("[apiService] Supabase UPDATE transaction error:", error.message);
+      console.error(
+        "[apiService] Supabase UPDATE transaction error:",
+        error.message,
+      );
       throw new Error(error.message);
     }
   } catch (err: any) {
@@ -804,7 +826,7 @@ export async function updateSupabaseTransaction(
  * Mengambil jadwal milik pengguna aktif (user_id = user.id) diurutkan dari yang terbaru.
  */
 export async function fetchSupabaseActivities(
-  userId?: string
+  userId?: string,
 ): Promise<ActivityDTO[]> {
   try {
     let query = supabase
@@ -818,20 +840,25 @@ export async function fetchSupabaseActivities(
 
     const { data, error } = await query;
     if (error) {
-      console.warn("[apiService] Supabase SELECT activities warning:", error.message);
+      console.warn(
+        "[apiService] Supabase SELECT activities warning:",
+        error.message,
+      );
       throw new Error(error.message);
     }
 
-    return (data || []).map((row: any): ActivityDTO => ({
-      id: String(row.id),
-      title: row.title || "Kegiatan",
-      category: row.category || "Rutinitas",
-      date: row.date || new Date().toISOString().split("T")[0],
-      time: row.time || "08:00",
-      completed: Boolean(row.completed),
-      status: row.completed ? "completed" : "pending",
-      reminderEnabled: Boolean(row.reminder_enabled),
-    }));
+    return (data || []).map(
+      (row: any): ActivityDTO => ({
+        id: String(row.id),
+        title: row.title || "Kegiatan",
+        category: row.category || "Rutinitas",
+        date: row.date || new Date().toISOString().split("T")[0],
+        time: row.time || "08:00",
+        completed: Boolean(row.completed),
+        status: row.completed ? "completed" : "pending",
+        reminderEnabled: Boolean(row.reminder_enabled),
+      }),
+    );
   } catch (err: any) {
     console.error("[apiService] Gagal fetchSupabaseActivities:", err);
     throw err;
@@ -850,14 +877,16 @@ export async function insertSupabaseActivity(
     time: string;
     reminderEnabled?: boolean;
   },
-  userId?: string
+  userId?: string,
 ): Promise<ActivityDTO> {
   try {
     const targetUserId =
       userId || (await supabase.auth.getUser()).data.user?.id;
 
     if (!targetUserId) {
-      throw new Error("Pengguna belum terautentikasi (user_id tidak ditemukan).");
+      throw new Error(
+        "Pengguna belum terautentikasi (user_id tidak ditemukan).",
+      );
     }
 
     const { data, error } = await supabase
@@ -877,7 +906,10 @@ export async function insertSupabaseActivity(
       .single();
 
     if (error) {
-      console.error("[apiService] Supabase INSERT activity error:", error.message);
+      console.error(
+        "[apiService] Supabase INSERT activity error:",
+        error.message,
+      );
       throw new Error(error.message);
     }
 
@@ -903,7 +935,7 @@ export async function insertSupabaseActivity(
 export async function updateSupabaseActivityStatus(
   activityId: string,
   completed: boolean,
-  userId?: string
+  userId?: string,
 ): Promise<void> {
   try {
     if (!isValidUuid(activityId)) {
@@ -920,7 +952,10 @@ export async function updateSupabaseActivityStatus(
 
     const { error } = await query;
     if (error) {
-      console.error("[apiService] Supabase UPDATE activity error:", error.message);
+      console.error(
+        "[apiService] Supabase UPDATE activity error:",
+        error.message,
+      );
       throw new Error(error.message);
     }
   } catch (err: any) {
@@ -934,7 +969,7 @@ export async function updateSupabaseActivityStatus(
  */
 export async function deleteSupabaseActivity(
   activityId: string,
-  userId?: string
+  userId?: string,
 ): Promise<void> {
   try {
     if (!isValidUuid(activityId)) {
@@ -948,7 +983,10 @@ export async function deleteSupabaseActivity(
 
     const { error } = await query;
     if (error) {
-      console.error("[apiService] Supabase DELETE activity error:", error.message);
+      console.error(
+        "[apiService] Supabase DELETE activity error:",
+        error.message,
+      );
       throw new Error(error.message);
     }
   } catch (err: any) {
@@ -978,7 +1016,10 @@ export async function fetchSupabaseBudget(userId?: string): Promise<{
       .maybeSingle();
 
     if (error) {
-      console.warn("[apiService] Supabase SELECT budget warning:", error.message);
+      console.warn(
+        "[apiService] Supabase SELECT budget warning:",
+        error.message,
+      );
       return null;
     }
     if (!data) return null;
@@ -989,7 +1030,10 @@ export async function fetchSupabaseBudget(userId?: string): Promise<{
       yearlyBudget: Number(data.yearly_budget) || 0,
     };
   } catch (err: any) {
-    console.warn("[apiService] Gagal fetchSupabaseBudget:", err?.message || err);
+    console.warn(
+      "[apiService] Gagal fetchSupabaseBudget:",
+      err?.message || err,
+    );
     return null;
   }
 }
@@ -1000,7 +1044,7 @@ export async function upsertSupabaseBudget(
     monthlyBudget: number;
     yearlyBudget: number;
   },
-  userId?: string
+  userId?: string,
 ): Promise<void> {
   try {
     const targetUserId =
@@ -1015,14 +1059,20 @@ export async function upsertSupabaseBudget(
         yearly_budget: payload.yearlyBudget,
         updated_at: new Date().toISOString(),
       },
-      { onConflict: "user_id" }
+      { onConflict: "user_id" },
     );
 
     if (error) {
-      console.warn("[apiService] Supabase UPSERT budget warning:", error.message);
+      console.warn(
+        "[apiService] Supabase UPSERT budget warning:",
+        error.message,
+      );
     }
   } catch (err: any) {
-    console.warn("[apiService] Gagal upsertSupabaseBudget:", err?.message || err);
+    console.warn(
+      "[apiService] Gagal upsertSupabaseBudget:",
+      err?.message || err,
+    );
   }
 }
 

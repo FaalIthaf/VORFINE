@@ -8,7 +8,7 @@ import {
 import * as SecureStore from "expo-secure-store";
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { Platform } from "react-native";
-import { supabase } from "@/lib/supabase";
+import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import { Session, User as SupabaseUser } from "@supabase/supabase-js";
 
 export interface RegisteredUser {
@@ -245,6 +245,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     remMe: boolean = true,
   ): Promise<{ success: boolean; message?: string }> => {
     try {
+      if (!isSupabaseConfigured) {
+        return {
+          success: false,
+          message:
+            "Konfigurasi Supabase (.env) belum diisi. Salin .env.example menjadi .env lalu masukkan kredensial Supabase.",
+        };
+      }
+
       // 1. Sanitasi Input: Bersihkan input email menggunakan .trim()
       const cleanEmail = emailOrUsername.trim();
       if (!cleanEmail || !password.trim()) {
@@ -345,6 +353,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     smartNotifications?: boolean;
   }): Promise<{ success: boolean; message?: string }> => {
     try {
+      if (!isSupabaseConfigured) {
+        return {
+          success: false,
+          message:
+            "Konfigurasi Supabase (.env) belum diisi. Salin .env.example menjadi .env lalu masukkan kredensial Supabase.",
+        };
+      }
+
       // 1. Sanitasi Input: Bersihkan input email dan data teks menggunakan .trim()
       const cleanEmail = data.email.trim();
       const cleanFullName = data.fullName.trim();

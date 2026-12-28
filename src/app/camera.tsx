@@ -2,12 +2,14 @@ import { Colors, Spacing } from "@/constants/theme";
 import { useApp } from "@/context/AppContext";
 import { Ionicons } from "@expo/vector-icons";
 import { CameraType, CameraView, useCameraPermissions } from "expo-camera";
+import * as DocumentPicker from "expo-document-picker";
 import { Image } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -37,6 +39,51 @@ export default function CameraScreen() {
   const helperHint = isIncome
     ? "Potret bukti sumber pemasukan Anda (nota, transfer, atau slip)"
     : "Potret struk atau barang pengeluaran sebagai pengingat";
+
+  const handlePickWebImage = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: "image/*",
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        setPhotoUri(result.assets[0].uri);
+      }
+    } catch (err: any) {
+      Alert.alert(
+        "Gagal Memilih Gambar",
+        err?.message || "Tidak dapat memilih gambar dari perangkat.",
+      );
+    }
+  };
+
+  if (Platform.OS === "web" && !photoUri) {
+    return (
+      <View style={styles.permissionContainer}>
+        <View style={styles.permissionIconCircle}>
+          <Ionicons name="camera-outline" size={40} color={Colors.primary} />
+        </View>
+        <Text style={styles.permissionTitle}>Mode Preview Web</Text>
+        <Text style={styles.permissionDesc}>
+          Akses kamera langsung tersedia pada aplikasi Android/iOS (APK). Di
+          browser Web Preview, Anda tetap dapat melampirkan foto bukti transaksi
+          dari perangkat.
+        </Text>
+        <Pressable style={styles.primaryBtn} onPress={handlePickWebImage}>
+          <Text style={styles.primaryBtnText}>Pilih Foto dari Perangkat</Text>
+        </Pressable>
+        <Pressable
+          style={styles.secondaryBtn}
+          onPress={() =>
+            router.canGoBack() ? router.back() : router.replace("/finance" as any)
+          }
+        >
+          <Text style={styles.secondaryBtnText}>Kembali</Text>
+        </Pressable>
+      </View>
+    );
+  }
 
   if (!permission) {
     return (
