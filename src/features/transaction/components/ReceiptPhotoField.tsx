@@ -1,11 +1,11 @@
+import { showSnackbar } from "@/components/AppSnackbar";
 import { BorderRadius, Colors, Spacing } from "@/constants/theme";
 import { TransactionItem } from "@/types";
 import { Ionicons } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
 import { Image } from "expo-image";
-import React from "react";
+import React, { useEffect, useState } from "react";
 import {
-  Alert,
   Linking,
   Modal,
   Pressable,
@@ -73,10 +73,12 @@ export const ReceiptPhotoField: React.FC<ReceiptPhotoFieldProps> = ({
         }
       }
     } catch (error: any) {
-      Alert.alert(
-        "Gagal Memilih Dokumen",
-        error?.message || "Tidak dapat membuka pemilih dokumen di perangkat ini.",
-      );
+      showSnackbar({
+        message:
+          error?.message ||
+          "Tidak dapat membuka pemilih dokumen di perangkat ini.",
+        type: "error",
+      });
     }
   };
 
@@ -180,6 +182,12 @@ export const ReceiptPreviewModal: React.FC<ReceiptPreviewModalProps> = ({
   item,
   onClose,
 }) => {
+  const [docError, setDocError] = useState("");
+
+  useEffect(() => {
+    setDocError("");
+  }, [item]);
+
   if (!item || !item.receiptUri) return null;
 
   return (
@@ -221,18 +229,25 @@ export const ReceiptPreviewModal: React.FC<ReceiptPreviewModalProps> = ({
                 style={styles.openDocBtn}
                 onPress={async () => {
                   try {
+                    setDocError("");
                     await Linking.openURL(item.receiptUri!);
                   } catch {
-                    Alert.alert(
-                      "Tidak Dapat Membuka File",
-                      "File dokumen tersimpan di perangkat lokal.",
+                    setDocError(
+                      "Tidak dapat membuka file. Dokumen tersimpan di perangkat lokal.",
                     );
+                    showSnackbar({
+                      message: "Tidak dapat membuka file dokumen.",
+                      type: "error",
+                    });
                   }
                 }}
               >
                 <Ionicons name="open-outline" size={16} color={Colors.white} />
                 <Text style={styles.openDocBtnText}>Buka Dokumen</Text>
               </Pressable>
+              {docError ? (
+                <Text style={styles.docErrorText}>{docError}</Text>
+              ) : null}
             </View>
           ) : (
             <Image
@@ -424,5 +439,12 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "700",
     color: Colors.white,
+  },
+  docErrorText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#DC2626",
+    textAlign: "center",
+    marginTop: 4,
   },
 });

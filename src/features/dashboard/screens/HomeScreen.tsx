@@ -1,3 +1,4 @@
+import { showSnackbar, SnackbarType } from "@/components/AppSnackbar";
 import { BottomNavBar } from "@/components/BottomNavBar";
 import { Header } from "@/components/Header";
 import { BorderRadius, Colors, Spacing } from "@/constants/theme";
@@ -9,28 +10,26 @@ import { TransactionDTO } from "@/models";
 import { apiService } from "@/services";
 import { TabType } from "@/types";
 import {
-    MONTH_NAMES_ID,
-    parseAmountToNumber,
-    parseTransactionDate,
+  MONTH_NAMES_ID,
+  parseAmountToNumber,
+  parseTransactionDate,
 } from "@/utils/dateUtils";
 import { endPerfTimer, startPerfTimer } from "@/utils/perfMonitor";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-    ActivityIndicator,
-    Alert,
-    Modal,
-    Platform,
-    Pressable,
-    RefreshControl,
-    ScrollView,
-    StatusBar,
-    StyleSheet,
-    Text,
-    ToastAndroid,
-    TouchableWithoutFeedback,
-    View
+  ActivityIndicator,
+  Modal,
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TouchableWithoutFeedback,
+  View,
 } from "react-native";
 import { BalanceCard } from "../components/BalanceCard";
 import { CashFlowJournalCalendar } from "../components/CashFlowJournalCalendar";
@@ -170,12 +169,8 @@ export const HomeScreen: React.FC = () => {
   }, [loadApiData]);
 
   // Helper feedback
-  const showFeedback = (msg: string) => {
-    if (Platform.OS === "android") {
-      ToastAndroid.show(msg, ToastAndroid.SHORT);
-    } else {
-      Alert.alert("VORFÍNE", msg);
-    }
+  const showFeedback = (msg: string, type: SnackbarType = "success") => {
+    showSnackbar({ message: msg, type });
   };
 
   const handleNotificationPress = useCallback(() => {
@@ -188,7 +183,7 @@ export const HomeScreen: React.FC = () => {
       await loadApiData();
       showFeedback("Data transaksi VORFÍNE berhasil diperbarui");
     } catch (err: any) {
-      showFeedback("Gagal memperbarui data: " + (err?.message || ""));
+      showFeedback("Gagal memperbarui data: " + (err?.message || ""), "error");
     } finally {
       setRefreshing(false);
     }
@@ -215,6 +210,17 @@ export const HomeScreen: React.FC = () => {
   const todayDay = currentTime.getDate();
   const todayMonth = currentTime.getMonth();
   const todayYear = currentTime.getFullYear();
+
+  const prevTodayMonthRef = useRef<number>(todayMonth);
+  useEffect(() => {
+    if (prevTodayMonthRef.current !== todayMonth) {
+      const prevMonth = prevTodayMonthRef.current;
+      prevTodayMonthRef.current = todayMonth;
+      setSelectedCashFlowMonth((curr) =>
+        curr === prevMonth ? todayMonth : curr,
+      );
+    }
+  }, [todayMonth]);
 
   const periodStats = useMemo(() => {
     let dExp = 0;
@@ -243,21 +249,21 @@ export const HomeScreen: React.FC = () => {
     });
 
     return {
-      dailyExpense: Math.max(dExp, financeData.dailyExpense),
+      dailyExpense: dExp,
       dailyIncome: dInc,
-      monthlyExpense: Math.max(mExp, financeData.monthlyExpense),
-      monthlyIncome: Math.max(mInc, financeData.monthlyIncome),
-      yearlyExpense: Math.max(yExp, financeData.yearlyExpense || 0),
+      monthlyExpense: mExp,
+      monthlyIncome: mInc,
+      yearlyExpense: yExp,
       yearlyIncome: yInc,
     };
-  }, [displayTransactions, financeData, todayYear, todayMonth, todayDay]);
+  }, [displayTransactions, todayYear, todayMonth, todayDay]);
 
   const activeExpenseTitle =
     expensePeriod === "daily"
-      ? "Pengeluaran Harian"
+      ? "Pengeluaran Hari Ini"
       : expensePeriod === "monthly"
-        ? "Pengeluaran Bulanan"
-        : "Pengeluaran Tahunan";
+        ? "Pengeluaran Bulan Ini"
+        : "Pengeluaran Tahun Ini";
 
   const activeExpenseAmount =
     expensePeriod === "daily"
@@ -286,6 +292,12 @@ export const HomeScreen: React.FC = () => {
       : expensePeriod === "monthly"
         ? periodStats.monthlyExpense
         : periodStats.yearlyExpense;
+
+  const sortedDashboardSchedules = useMemo(() => {
+    const active = filteredSchedules.filter((item) => !item.completed);
+    const completed = filteredSchedules.filter((item) => item.completed);
+    return [...active, ...completed];
+  }, [filteredSchedules]);
 
   // Ringkasan Arus Kas & Sisa Aman Belanja (berdasarkan bulan dropdown)
   const formatRupiahShort = (val: number): string => {
@@ -377,6 +389,7 @@ export const HomeScreen: React.FC = () => {
         <ScrollView
           style={styles.scrollArea}
           contentContainerStyle={styles.scrollContent}
+          nestedScrollEnabled={true}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
@@ -408,7 +421,8 @@ export const HomeScreen: React.FC = () => {
           {/* Schedule Section dengan Waktu Real-Time Sinkron */}
           <ScheduleSection
             currentDateText={`${formattedSelectedDate} • ${currentTimeStr}`}
-            items={filteredSchedules.slice(0, 4)}
+            items={sortedDashboardSchedules}
+            maxVisibleItems={4}
             onToggleComplete={toggleCompleteSchedule}
             onPressDateDropdown={() => router.push("/schedule" as any)}
           />
@@ -525,9 +539,6 @@ export const HomeScreen: React.FC = () => {
                 <Text style={styles.cashFlowTitle}>
                   Ringkasan Arus Kas ({MONTH_NAMES_ID[selectedCashFlowMonth]}{" "}
                   {todayYear})
-                </Text>
-                <Text style={styles.cashFlowSub}>
-                  Selisih pemasukan terhadap pengeluaran & batas aman harian
                 </Text>
               </View>
             </View>

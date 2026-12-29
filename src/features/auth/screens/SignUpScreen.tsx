@@ -2,7 +2,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import {
-  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -14,6 +13,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AuthFooter } from "../components/AuthFooter";
+import { showSnackbar } from "@/components/AppSnackbar";
 import { BrandLogo } from "@/components/BrandLogo";
 import { Badge, Button, Checkbox, Input } from "@/components/ui";
 import { BorderRadius, Colors, Spacing } from "@/constants/theme";
@@ -134,20 +134,12 @@ export const SignUpScreen: React.FC = () => {
       });
 
       if (res.success) {
-        if (Platform.OS === "web") {
-          router.replace("/" as any);
-        } else {
-          Alert.alert(
-            "Pendaftaran Berhasil",
-            "Akun VORFÍNE Anda berhasil dibuat! Anda akan diarahkan ke beranda.",
-            [
-              {
-                text: "Ke Beranda",
-                onPress: () => router.replace("/" as any),
-              },
-            ],
-          );
-        }
+        showSnackbar({
+          message: "Pendaftaran berhasil! Selamat datang di VORFÍNE.",
+          type: "success",
+          duration: 3500,
+        });
+        router.replace("/" as any);
       } else {
         setErrorMsg(res.message || "Gagal membuat akun.");
       }

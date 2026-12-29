@@ -1,16 +1,16 @@
 import { BorderRadius, Colors, Spacing } from "@/constants/theme";
 import { Ionicons } from "@expo/vector-icons";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-    Modal,
-    NativeScrollEvent,
-    NativeSyntheticEvent,
-    Platform,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    View,
+  Modal,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
 } from "react-native";
 
 interface TimeWheelPickerProps {
@@ -31,6 +31,41 @@ const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const MINUTES = Array.from({ length: 60 }, (_, i) => i);
 const QUICK_MINUTES = [0, 15, 30, 45];
 
+const formatDisplay = (n: number) => String(n).padStart(2, "0");
+
+interface WheelItemRowProps {
+  value: number;
+  isSelected: boolean;
+  distance: number;
+  isDisabled: boolean;
+  onSelect: (value: number) => void;
+}
+
+const WheelItemRow = React.memo<WheelItemRowProps>(
+  ({ value, isSelected, distance, isDisabled, onSelect }) => {
+    return (
+      <Pressable
+        style={[styles.wheelItem, isDisabled && { opacity: 0.25 }]}
+        onPress={() => !isDisabled && onSelect(value)}
+        disabled={isDisabled}
+      >
+        <Text
+          style={[
+            styles.wheelItemText,
+            isSelected && styles.wheelItemTextActive,
+            distance === 1 && styles.wheelItemTextNeighbor1,
+            distance >= 2 && styles.wheelItemTextNeighbor2,
+            isDisabled && { color: "#D0D5DD" },
+          ]}
+        >
+          {formatDisplay(value)}
+        </Text>
+      </Pressable>
+    );
+  },
+);
+WheelItemRow.displayName = "WheelItemRow";
+
 export const TimeWheelPicker: React.FC<TimeWheelPickerProps> = ({
   visible,
   title,
@@ -42,13 +77,26 @@ export const TimeWheelPicker: React.FC<TimeWheelPickerProps> = ({
   const [selectedHour, setSelectedHour] = useState(8);
   const [selectedMinute, setSelectedMinute] = useState(0);
 
-  const hourScrollRef = useRef<any>(null);
-  const minuteScrollRef = useRef<any>(null);
-  const hourDebounceRef = useRef<any>(null);
-  const minuteDebounceRef = useRef<any>(null);
+  const selectedHourRef = useRef(8);
+  const selectedMinuteRef = useRef(0);
+
+  const hourScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const minuteScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+
+  const hourDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const minuteDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const hourMomentumRef = useRef(false);
+  const minuteMomentumRef = useRef(false);
+  const hourDragEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const minuteDragEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
 
   // Parse minTime
-  const minParsed = React.useMemo(() => {
+  const minParsed = useMemo(() => {
     if (!minTime) return null;
     const match = minTime.match(/(\d{1,2})[.:](\d{1,2})/);
     if (!match) return null;
@@ -58,129 +106,301 @@ export const TimeWheelPicker: React.FC<TimeWheelPickerProps> = ({
     };
   }, [minTime]);
 
+  const clearAllTimers = useCallback(() => {
+    if (hourDebounceRef.current) {
+      clearTimeout(hourDebounceRef.current);
+      hourDebounceRef.current = null;
+    }
+    if (minuteDebounceRef.current) {
+      clearTimeout(minuteDebounceRef.current);
+      minuteDebounceRef.current = null;
+    }
+    if (hourDragEndTimerRef.current) {
+      clearTimeout(hourDragEndTimerRef.current);
+      hourDragEndTimerRef.current = null;
+    }
+    if (minuteDragEndTimerRef.current) {
+      clearTimeout(minuteDragEndTimerRef.current);
+      minuteDragEndTimerRef.current = null;
+    }
+  }, []);
+
   // Parse initialTime on open
   useEffect(() => {
-    if (visible) {
-      const match = initialTime.match(/(\d{1,2})[.:](\d{1,2})/);
-      let h = 8;
-      let m = 0;
-      if (match) {
-        h = Math.min(23, Math.max(0, parseInt(match[1], 10) || 0));
-        m = Math.min(59, Math.max(0, parseInt(match[2], 10) || 0));
-      }
-      if (minParsed) {
-        if (h < minParsed.hour) {
-          h = minParsed.hour;
-          m = minParsed.minute;
-        } else if (h === minParsed.hour && m < minParsed.minute) {
-          m = minParsed.minute;
-        }
-      }
-      setSelectedHour(h);
-      setSelectedMinute(m);
+    if (!visible) {
+      clearAllTimers();
+      hourMomentumRef.current = false;
+      minuteMomentumRef.current = false;
+      return;
+    }
 
-      // Scroll wheels to current position
-      const timer = setTimeout(() => {
+    const match = initialTime.match(/(\d{1,2})[.:](\d{1,2})/);
+    let h = 8;
+    let m = 0;
+    if (match) {
+      h = Math.min(23, Math.max(0, parseInt(match[1], 10) || 0));
+      m = Math.min(59, Math.max(0, parseInt(match[2], 10) || 0));
+    }
+    if (minParsed) {
+      if (h < minParsed.hour) {
+        h = minParsed.hour;
+        m = minParsed.minute;
+      } else if (h === minParsed.hour && m < minParsed.minute) {
+        m = minParsed.minute;
+      }
+    }
+
+    selectedHourRef.current = h;
+    selectedMinuteRef.current = m;
+    setSelectedHour(h);
+    setSelectedMinute(m);
+    hourMomentumRef.current = false;
+    minuteMomentumRef.current = false;
+
+    const timer = setTimeout(() => {
+      hourScrollRef.current?.scrollTo({
+        y: h * ITEM_HEIGHT,
+        animated: false,
+      });
+      minuteScrollRef.current?.scrollTo({
+        y: m * ITEM_HEIGHT,
+        animated: false,
+      });
+    }, 50);
+
+    return () => {
+      clearTimeout(timer);
+      clearAllTimers();
+    };
+  }, [visible, initialTime, minParsed, clearAllTimers]);
+
+  const scrollToMinute = useCallback(
+    (m: number, animated = true) => {
+      let clamped = Math.max(0, Math.min(59, m));
+      if (
+        minParsed &&
+        selectedHourRef.current === minParsed.hour &&
+        clamped < minParsed.minute
+      ) {
+        clamped = minParsed.minute;
+      }
+      if (selectedMinuteRef.current !== clamped) {
+        selectedMinuteRef.current = clamped;
+        setSelectedMinute(clamped);
+      }
+      minuteScrollRef.current?.scrollTo({
+        y: clamped * ITEM_HEIGHT,
+        animated,
+      });
+    },
+    [minParsed],
+  );
+
+  const scrollToHour = useCallback(
+    (h: number, animated = true) => {
+      let clamped = Math.max(0, Math.min(23, h));
+      if (minParsed && clamped < minParsed.hour) {
+        clamped = minParsed.hour;
+      }
+      if (selectedHourRef.current !== clamped) {
+        selectedHourRef.current = clamped;
+        setSelectedHour(clamped);
+      }
+      hourScrollRef.current?.scrollTo({
+        y: clamped * ITEM_HEIGHT,
+        animated,
+      });
+      if (
+        minParsed &&
+        clamped === minParsed.hour &&
+        selectedMinuteRef.current < minParsed.minute
+      ) {
+        scrollToMinute(minParsed.minute, animated);
+      }
+    },
+    [minParsed, scrollToMinute],
+  );
+
+  const snapHourFromOffset = useCallback(
+    (y: number) => {
+      const rawIndex = Math.round(y / ITEM_HEIGHT);
+      let clamped = Math.max(0, Math.min(23, rawIndex));
+      const wasMinClamped = Boolean(minParsed && clamped < minParsed.hour);
+      if (minParsed && clamped < minParsed.hour) {
+        clamped = minParsed.hour;
+      }
+      if (selectedHourRef.current !== clamped) {
+        selectedHourRef.current = clamped;
+        setSelectedHour(clamped);
+      }
+      const targetY = clamped * ITEM_HEIGHT;
+      if (wasMinClamped || Math.abs(y - targetY) > 1.5) {
         hourScrollRef.current?.scrollTo({
-          y: h * ITEM_HEIGHT,
-          animated: false,
+          y: targetY,
+          animated: true,
         });
+      }
+      if (
+        minParsed &&
+        clamped === minParsed.hour &&
+        selectedMinuteRef.current < minParsed.minute
+      ) {
+        scrollToMinute(minParsed.minute, true);
+      }
+    },
+    [minParsed, scrollToMinute],
+  );
+
+  const snapMinuteFromOffset = useCallback(
+    (y: number) => {
+      const rawIndex = Math.round(y / ITEM_HEIGHT);
+      let clamped = Math.max(0, Math.min(59, rawIndex));
+      const wasMinClamped = Boolean(
+        minParsed &&
+          selectedHourRef.current === minParsed.hour &&
+          clamped < minParsed.minute,
+      );
+      if (wasMinClamped && minParsed) {
+        clamped = minParsed.minute;
+      }
+      if (selectedMinuteRef.current !== clamped) {
+        selectedMinuteRef.current = clamped;
+        setSelectedMinute(clamped);
+      }
+      const targetY = clamped * ITEM_HEIGHT;
+      if (wasMinClamped || Math.abs(y - targetY) > 1.5) {
         minuteScrollRef.current?.scrollTo({
-          y: m * ITEM_HEIGHT,
-          animated: false,
+          y: targetY,
+          animated: true,
         });
-      }, 50);
+      }
+    },
+    [minParsed],
+  );
 
-      return () => {
-        clearTimeout(timer);
-        clearTimeout(hourDebounceRef.current);
-        clearTimeout(minuteDebounceRef.current);
-      };
+  const handleHourScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const y = e.nativeEvent.contentOffset.y;
+      const index = Math.round(y / ITEM_HEIGHT);
+      const clamped = Math.max(0, Math.min(23, index));
+
+      if (clamped !== selectedHourRef.current) {
+        selectedHourRef.current = clamped;
+        setSelectedHour(clamped);
+      }
+
+      if (Platform.OS === "web") {
+        if (hourDebounceRef.current) clearTimeout(hourDebounceRef.current);
+        hourDebounceRef.current = setTimeout(() => {
+          snapHourFromOffset(y);
+        }, 160);
+      }
+    },
+    [snapHourFromOffset],
+  );
+
+  const handleHourScrollBeginDrag = useCallback(() => {
+    hourMomentumRef.current = false;
+    if (hourDragEndTimerRef.current) {
+      clearTimeout(hourDragEndTimerRef.current);
+      hourDragEndTimerRef.current = null;
     }
-  }, [visible, initialTime]);
+  }, []);
 
-  if (!visible) return null;
-
-  const scrollToHour = (h: number, animated = true) => {
-    let clamped = Math.max(0, Math.min(23, h));
-    if (minParsed && clamped < minParsed.hour) {
-      clamped = minParsed.hour;
+  const handleHourMomentumBegin = useCallback(() => {
+    hourMomentumRef.current = true;
+    if (hourDragEndTimerRef.current) {
+      clearTimeout(hourDragEndTimerRef.current);
+      hourDragEndTimerRef.current = null;
     }
-    setSelectedHour(clamped);
-    hourScrollRef.current?.scrollTo({
-      y: clamped * ITEM_HEIGHT,
-      animated,
-    });
-    if (
-      minParsed &&
-      clamped === minParsed.hour &&
-      selectedMinute < minParsed.minute
-    ) {
-      scrollToMinute(minParsed.minute, animated);
+  }, []);
+
+  const handleHourMomentumEnd = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      hourMomentumRef.current = false;
+      snapHourFromOffset(e.nativeEvent.contentOffset.y);
+    },
+    [snapHourFromOffset],
+  );
+
+  const handleHourScrollEndDrag = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const y = e.nativeEvent.contentOffset.y;
+      if (hourDragEndTimerRef.current) {
+        clearTimeout(hourDragEndTimerRef.current);
+      }
+      hourDragEndTimerRef.current = setTimeout(() => {
+        if (!hourMomentumRef.current) {
+          snapHourFromOffset(y);
+        }
+      }, 60);
+    },
+    [snapHourFromOffset],
+  );
+
+  const handleMinuteScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const y = e.nativeEvent.contentOffset.y;
+      const index = Math.round(y / ITEM_HEIGHT);
+      const clamped = Math.max(0, Math.min(59, index));
+
+      if (clamped !== selectedMinuteRef.current) {
+        selectedMinuteRef.current = clamped;
+        setSelectedMinute(clamped);
+      }
+
+      if (Platform.OS === "web") {
+        if (minuteDebounceRef.current) clearTimeout(minuteDebounceRef.current);
+        minuteDebounceRef.current = setTimeout(() => {
+          snapMinuteFromOffset(y);
+        }, 160);
+      }
+    },
+    [snapMinuteFromOffset],
+  );
+
+  const handleMinuteScrollBeginDrag = useCallback(() => {
+    minuteMomentumRef.current = false;
+    if (minuteDragEndTimerRef.current) {
+      clearTimeout(minuteDragEndTimerRef.current);
+      minuteDragEndTimerRef.current = null;
     }
-  };
+  }, []);
 
-  const scrollToMinute = (m: number, animated = true) => {
-    let clamped = Math.max(0, Math.min(59, m));
-    if (
-      minParsed &&
-      selectedHour === minParsed.hour &&
-      clamped < minParsed.minute
-    ) {
-      clamped = minParsed.minute;
+  const handleMinuteMomentumBegin = useCallback(() => {
+    minuteMomentumRef.current = true;
+    if (minuteDragEndTimerRef.current) {
+      clearTimeout(minuteDragEndTimerRef.current);
+      minuteDragEndTimerRef.current = null;
     }
-    setSelectedMinute(clamped);
-    minuteScrollRef.current?.scrollTo({
-      y: clamped * ITEM_HEIGHT,
-      animated,
-    });
-  };
+  }, []);
 
-  const handleHourScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const y = e.nativeEvent.contentOffset.y;
-    const index = Math.round(y / ITEM_HEIGHT);
-    const clamped = Math.max(0, Math.min(23, index));
-    setSelectedHour(clamped);
+  const handleMinuteMomentumEnd = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      minuteMomentumRef.current = false;
+      snapMinuteFromOffset(e.nativeEvent.contentOffset.y);
+    },
+    [snapMinuteFromOffset],
+  );
 
-    if (Platform.OS === "web") {
-      clearTimeout(hourDebounceRef.current);
-      hourDebounceRef.current = setTimeout(() => {
-        scrollToHour(clamped, true);
-      }, 150);
-    }
-  };
-
-  const handleHourScrollEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const y = e.nativeEvent.contentOffset.y;
-    const index = Math.round(y / ITEM_HEIGHT);
-    scrollToHour(index, true);
-  };
-
-  const handleMinuteScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const y = e.nativeEvent.contentOffset.y;
-    const index = Math.round(y / ITEM_HEIGHT);
-    const clamped = Math.max(0, Math.min(59, index));
-    setSelectedMinute(clamped);
-
-    if (Platform.OS === "web") {
-      clearTimeout(minuteDebounceRef.current);
-      minuteDebounceRef.current = setTimeout(() => {
-        scrollToMinute(clamped, true);
-      }, 150);
-    }
-  };
-
-  const handleMinuteScrollEnd = (
-    e: NativeSyntheticEvent<NativeScrollEvent>,
-  ) => {
-    const y = e.nativeEvent.contentOffset.y;
-    const index = Math.round(y / ITEM_HEIGHT);
-    scrollToMinute(index, true);
-  };
+  const handleMinuteScrollEndDrag = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const y = e.nativeEvent.contentOffset.y;
+      if (minuteDragEndTimerRef.current) {
+        clearTimeout(minuteDragEndTimerRef.current);
+      }
+      minuteDragEndTimerRef.current = setTimeout(() => {
+        if (!minuteMomentumRef.current) {
+          snapMinuteFromOffset(y);
+        }
+      }, 60);
+    },
+    [snapMinuteFromOffset],
+  );
 
   const handleConfirm = () => {
-    let finalH = selectedHour;
-    let finalM = selectedMinute;
+    let finalH = selectedHourRef.current;
+    let finalM = selectedMinuteRef.current;
     if (minParsed) {
       if (finalH < minParsed.hour) {
         finalH = minParsed.hour;
@@ -189,275 +409,243 @@ export const TimeWheelPicker: React.FC<TimeWheelPickerProps> = ({
         finalM = minParsed.minute;
       }
     }
-    const pad = (n: number) => String(n).padStart(2, "0");
-    const formatted = `${pad(finalH)}.${pad(finalM)} WIB`;
+    const formatted = `${formatDisplay(finalH)}.${formatDisplay(finalM)} WIB`;
     onConfirm(formatted);
     onClose();
   };
 
-  const formatDisplay = (n: number) => String(n).padStart(2, "0");
+  if (!visible) return null;
 
   return (
     <Modal
       visible={visible}
       transparent
+      statusBarTranslucent
       animationType="fade"
       onRequestClose={onClose}
     >
       <View style={styles.overlayContainer}>
         <Pressable style={styles.backdrop} onPress={onClose} />
 
-      <View style={styles.pickerCard}>
-        {/* Header */}
-        <View style={styles.headerRow}>
-          <View style={styles.titleGroup}>
-            <View style={styles.clockIconBadge}>
-              <Ionicons name="time" size={18} color={Colors.primary} />
+        <View style={styles.pickerCard}>
+          {/* Header */}
+          <View style={styles.headerRow}>
+            <View style={styles.titleGroup}>
+              <View style={styles.clockIconBadge}>
+                <Ionicons name="time" size={18} color={Colors.primary} />
+              </View>
+              <View>
+                <Text style={styles.pickerTitle}>{title}</Text>
+              </View>
             </View>
-            <View>
-              <Text style={styles.pickerTitle}>{title}</Text>
-            </View>
-          </View>
-          <Pressable
-            style={({ pressed }) => [
-              styles.closeBtn,
-              pressed && styles.pressedState,
-            ]}
-            onPress={onClose}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          >
-            <Ionicons name="close" size={20} color="#667085" />
-          </Pressable>
-        </View>
-
-        {/* Digital Clock Display Preview */}
-        <View style={styles.digitalClockDisplay}>
-          <Text style={styles.clockDigits}>
-            {formatDisplay(selectedHour)} : {formatDisplay(selectedMinute)}
-          </Text>
-          <Text style={styles.clockZoneBadge}>WIB</Text>
-        </View>
-
-        {/* Wheel Columns Section */}
-        <View style={styles.wheelSectionWrapper}>
-          {/* Center Lens Highlight Bar */}
-          <View style={styles.centerLens} pointerEvents="none" />
-
-          {/* Column 1: Jam (Hour) */}
-          <View style={styles.columnContainer}>
-            <View style={styles.columnHeaderRow}>
-              <Text style={styles.columnLabel}>JAM</Text>
-              <Pressable
-                style={styles.stepBtn}
-                onPress={() => scrollToHour(selectedHour - 1)}
-                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-              >
-                <Ionicons name="chevron-up" size={14} color="#667085" />
-              </Pressable>
-            </View>
-
-            <View style={styles.wheelViewport}>
-              <ScrollView
-                ref={hourScrollRef}
-                nestedScrollEnabled={true}
-                overScrollMode="never"
-                showsVerticalScrollIndicator={false}
-                snapToInterval={ITEM_HEIGHT}
-                decelerationRate="fast"
-                scrollEventThrottle={16}
-                contentContainerStyle={{
-                  paddingTop: PADDING_VERTICAL,
-                  paddingBottom: PADDING_VERTICAL,
-                }}
-                onScroll={handleHourScroll}
-                onMomentumScrollEnd={handleHourScrollEnd}
-                onScrollEndDrag={handleHourScrollEnd}
-              >
-                {HOURS.map((hour) => {
-                  const isSelected = hour === selectedHour;
-                  const distance = Math.abs(hour - selectedHour);
-                  const isDisabled = Boolean(
-                    minParsed && hour < minParsed.hour,
-                  );
-
-                  return (
-                    <Pressable
-                      key={hour}
-                      style={[
-                        styles.wheelItem,
-                        isDisabled && { opacity: 0.25 },
-                      ]}
-                      onPress={() => !isDisabled && scrollToHour(hour)}
-                      disabled={isDisabled}
-                    >
-                      <Text
-                        style={[
-                          styles.wheelItemText,
-                          isSelected && styles.wheelItemTextActive,
-                          distance === 1 && styles.wheelItemTextNeighbor1,
-                          distance >= 2 && styles.wheelItemTextNeighbor2,
-                          isDisabled && { color: "#D0D5DD" },
-                        ]}
-                      >
-                        {formatDisplay(hour)}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            </View>
-
             <Pressable
-              style={styles.stepBtnBottom}
-              onPress={() => scrollToHour(selectedHour + 1)}
-              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+              style={({ pressed }) => [
+                styles.closeBtn,
+                pressed && styles.pressedState,
+              ]}
+              onPress={onClose}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              <Ionicons name="chevron-down" size={14} color="#667085" />
+              <Ionicons name="close" size={20} color="#667085" />
             </Pressable>
           </View>
 
-          {/* Colon Separator */}
-          <View style={styles.colonContainer}>
-            <Text style={styles.colonText}>:</Text>
+          {/* Digital Clock Display Preview */}
+          <View style={styles.digitalClockDisplay}>
+            <Text style={styles.clockDigits}>
+              {formatDisplay(selectedHour)} : {formatDisplay(selectedMinute)}
+            </Text>
+            <Text style={styles.clockZoneBadge}>WIB</Text>
           </View>
 
-          {/* Column 2: Menit (Minute) */}
-          <View style={styles.columnContainer}>
-            <View style={styles.columnHeaderRow}>
-              <Text style={styles.columnLabel}>MENIT</Text>
-              <Pressable
-                style={styles.stepBtn}
-                onPress={() => scrollToMinute(selectedMinute - 1)}
-                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-              >
-                <Ionicons name="chevron-up" size={14} color="#667085" />
-              </Pressable>
-            </View>
+          {/* Wheel Columns Section */}
+          <View style={styles.wheelSectionWrapper}>
+            {/* Center Lens Highlight Bar */}
+            <View style={styles.centerLens} pointerEvents="none" />
 
-            <View style={styles.wheelViewport}>
-              <ScrollView
-                ref={minuteScrollRef}
-                nestedScrollEnabled={true}
-                overScrollMode="never"
-                showsVerticalScrollIndicator={false}
-                snapToInterval={ITEM_HEIGHT}
-                decelerationRate="fast"
-                scrollEventThrottle={16}
-                contentContainerStyle={{
-                  paddingTop: PADDING_VERTICAL,
-                  paddingBottom: PADDING_VERTICAL,
-                }}
-                onScroll={handleMinuteScroll}
-                onMomentumScrollEnd={handleMinuteScrollEnd}
-                onScrollEndDrag={handleMinuteScrollEnd}
-              >
-                {MINUTES.map((minute) => {
-                  const isSelected = minute === selectedMinute;
-                  const distance = Math.abs(minute - selectedMinute);
-                  const isDisabled = Boolean(
-                    minParsed &&
-                    selectedHour === minParsed.hour &&
-                    minute < minParsed.minute,
-                  );
-
-                  return (
-                    <Pressable
-                      key={minute}
-                      style={[
-                        styles.wheelItem,
-                        isDisabled && { opacity: 0.25 },
-                      ]}
-                      onPress={() => !isDisabled && scrollToMinute(minute)}
-                      disabled={isDisabled}
-                    >
-                      <Text
-                        style={[
-                          styles.wheelItemText,
-                          isSelected && styles.wheelItemTextActive,
-                          distance === 1 && styles.wheelItemTextNeighbor1,
-                          distance >= 2 && styles.wheelItemTextNeighbor2,
-                          isDisabled && { color: "#D0D5DD" },
-                        ]}
-                      >
-                        {formatDisplay(minute)}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            </View>
-
-            <Pressable
-              style={styles.stepBtnBottom}
-              onPress={() => scrollToMinute(selectedMinute + 1)}
-              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-            >
-              <Ionicons name="chevron-down" size={14} color="#667085" />
-            </Pressable>
-          </View>
-        </View>
-
-        {/* Quick Minute Chips */}
-        <View style={styles.quickChipsRow}>
-          <Text style={styles.quickChipsLabel}>Pintasan Menit:</Text>
-          <View style={styles.chipsGroup}>
-            {QUICK_MINUTES.map((m) => {
-              const isActive = selectedMinute === m;
-              const isDisabled = Boolean(
-                minParsed &&
-                selectedHour === minParsed.hour &&
-                m < minParsed.minute,
-              );
-              return (
+            {/* Column 1: Jam (Hour) */}
+            <View style={styles.columnContainer}>
+              <View style={styles.columnHeaderRow}>
+                <Text style={styles.columnLabel}>JAM</Text>
                 <Pressable
-                  key={m}
-                  style={[
-                    styles.quickChip,
-                    isActive && styles.quickChipActive,
-                    isDisabled && { opacity: 0.3 },
-                  ]}
-                  onPress={() => !isDisabled && scrollToMinute(m)}
-                  disabled={isDisabled}
+                  style={styles.stepBtn}
+                  onPress={() => scrollToHour(selectedHourRef.current - 1)}
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
                 >
-                  <Text
-                    style={[
-                      styles.quickChipText,
-                      isActive && styles.quickChipTextActive,
-                      isDisabled && { color: "#98A2B3" },
-                    ]}
-                  >
-                    :{formatDisplay(m)}
-                  </Text>
+                  <Ionicons name="chevron-up" size={14} color="#667085" />
                 </Pressable>
-              );
-            })}
+              </View>
+
+              <View style={styles.wheelViewport}>
+                <ScrollView
+                  ref={hourScrollRef}
+                  nestedScrollEnabled={true}
+                  overScrollMode="never"
+                  showsVerticalScrollIndicator={false}
+                  snapToInterval={ITEM_HEIGHT}
+                  snapToAlignment="start"
+                  disableIntervalMomentum={false}
+                  decelerationRate="normal"
+                  scrollEventThrottle={32}
+                  contentContainerStyle={{
+                    paddingTop: PADDING_VERTICAL,
+                    paddingBottom: PADDING_VERTICAL,
+                  }}
+                  onScroll={handleHourScroll}
+                  onScrollBeginDrag={handleHourScrollBeginDrag}
+                  onMomentumScrollBegin={handleHourMomentumBegin}
+                  onMomentumScrollEnd={handleHourMomentumEnd}
+                  onScrollEndDrag={handleHourScrollEndDrag}
+                >
+                  {HOURS.map((hour) => (
+                    <WheelItemRow
+                      key={hour}
+                      value={hour}
+                      isSelected={hour === selectedHour}
+                      distance={Math.abs(hour - selectedHour)}
+                      isDisabled={Boolean(minParsed && hour < minParsed.hour)}
+                      onSelect={scrollToHour}
+                    />
+                  ))}
+                </ScrollView>
+              </View>
+
+              <Pressable
+                style={styles.stepBtnBottom}
+                onPress={() => scrollToHour(selectedHourRef.current + 1)}
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+              >
+                <Ionicons name="chevron-down" size={14} color="#667085" />
+              </Pressable>
+            </View>
+
+            {/* Colon Separator */}
+            <View style={styles.colonContainer}>
+              <Text style={styles.colonText}>:</Text>
+            </View>
+
+            {/* Column 2: Menit (Minute) */}
+            <View style={styles.columnContainer}>
+              <View style={styles.columnHeaderRow}>
+                <Text style={styles.columnLabel}>MENIT</Text>
+                <Pressable
+                  style={styles.stepBtn}
+                  onPress={() => scrollToMinute(selectedMinuteRef.current - 1)}
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                >
+                  <Ionicons name="chevron-up" size={14} color="#667085" />
+                </Pressable>
+              </View>
+
+              <View style={styles.wheelViewport}>
+                <ScrollView
+                  ref={minuteScrollRef}
+                  nestedScrollEnabled={true}
+                  overScrollMode="never"
+                  showsVerticalScrollIndicator={false}
+                  snapToInterval={ITEM_HEIGHT}
+                  snapToAlignment="start"
+                  disableIntervalMomentum={false}
+                  decelerationRate="normal"
+                  scrollEventThrottle={32}
+                  contentContainerStyle={{
+                    paddingTop: PADDING_VERTICAL,
+                    paddingBottom: PADDING_VERTICAL,
+                  }}
+                  onScroll={handleMinuteScroll}
+                  onScrollBeginDrag={handleMinuteScrollBeginDrag}
+                  onMomentumScrollBegin={handleMinuteMomentumBegin}
+                  onMomentumScrollEnd={handleMinuteMomentumEnd}
+                  onScrollEndDrag={handleMinuteScrollEndDrag}
+                >
+                  {MINUTES.map((minute) => (
+                    <WheelItemRow
+                      key={minute}
+                      value={minute}
+                      isSelected={minute === selectedMinute}
+                      distance={Math.abs(minute - selectedMinute)}
+                      isDisabled={Boolean(
+                        minParsed &&
+                          selectedHour === minParsed.hour &&
+                          minute < minParsed.minute,
+                      )}
+                      onSelect={scrollToMinute}
+                    />
+                  ))}
+                </ScrollView>
+              </View>
+
+              <Pressable
+                style={styles.stepBtnBottom}
+                onPress={() => scrollToMinute(selectedMinuteRef.current + 1)}
+                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+              >
+                <Ionicons name="chevron-down" size={14} color="#667085" />
+              </Pressable>
+            </View>
+          </View>
+
+          {/* Quick Minute Chips */}
+          <View style={styles.quickChipsRow}>
+            <Text style={styles.quickChipsLabel}>Pintasan Menit:</Text>
+            <View style={styles.chipsGroup}>
+              {QUICK_MINUTES.map((m) => {
+                const isActive = selectedMinute === m;
+                const isDisabled = Boolean(
+                  minParsed &&
+                    selectedHour === minParsed.hour &&
+                    m < minParsed.minute,
+                );
+                return (
+                  <Pressable
+                    key={m}
+                    style={[
+                      styles.quickChip,
+                      isActive && styles.quickChipActive,
+                      isDisabled && { opacity: 0.3 },
+                    ]}
+                    onPress={() => !isDisabled && scrollToMinute(m)}
+                    disabled={isDisabled}
+                  >
+                    <Text
+                      style={[
+                        styles.quickChipText,
+                        isActive && styles.quickChipTextActive,
+                        isDisabled && { color: "#98A2B3" },
+                      ]}
+                    >
+                      :{formatDisplay(m)}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          {/* Footer Actions */}
+          <View style={styles.footerActions}>
+            <Pressable
+              style={({ pressed }) => [
+                styles.cancelBtn,
+                pressed && styles.pressedState,
+              ]}
+              onPress={onClose}
+            >
+              <Text style={styles.cancelBtnText}>Batal</Text>
+            </Pressable>
+
+            <Pressable
+              style={({ pressed }) => [
+                styles.confirmBtn,
+                pressed && styles.pressedState,
+              ]}
+              onPress={handleConfirm}
+            >
+              <Ionicons name="checkmark-sharp" size={18} color={Colors.white} />
+              <Text style={styles.confirmBtnText}>Terapkan Waktu</Text>
+            </Pressable>
           </View>
         </View>
-
-        {/* Footer Actions */}
-        <View style={styles.footerActions}>
-          <Pressable
-            style={({ pressed }) => [
-              styles.cancelBtn,
-              pressed && styles.pressedState,
-            ]}
-            onPress={onClose}
-          >
-            <Text style={styles.cancelBtnText}>Batal</Text>
-          </Pressable>
-
-          <Pressable
-            style={({ pressed }) => [
-              styles.confirmBtn,
-              pressed && styles.pressedState,
-            ]}
-            onPress={handleConfirm}
-          >
-            <Ionicons name="checkmark-sharp" size={18} color={Colors.white} />
-            <Text style={styles.confirmBtnText}>Terapkan Waktu</Text>
-          </Pressable>
-        </View>
-      </View>
       </View>
     </Modal>
   );
@@ -522,11 +710,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: Colors.textPrimary,
   },
-  pickerSubtitle: {
-    fontSize: 11,
-    color: Colors.textSecondary,
-    marginTop: 1,
-  },
   closeBtn: {
     padding: 4,
     borderRadius: BorderRadius.round,
@@ -566,7 +749,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     position: "relative",
-    height: CONTAINER_HEIGHT + 36, // accommodates headers & step buttons
+    height: CONTAINER_HEIGHT + 36,
     backgroundColor: "#FAFBFB",
     borderRadius: BorderRadius.lg,
     borderWidth: 1,
@@ -577,7 +760,7 @@ const styles = StyleSheet.create({
     position: "absolute",
     left: Spacing.md,
     right: Spacing.md,
-    top: PADDING_VERTICAL + 20, // offset for column header & step button
+    top: PADDING_VERTICAL + 20,
     height: ITEM_HEIGHT,
     backgroundColor: "rgba(78, 135, 140, 0.12)",
     borderRadius: BorderRadius.md,

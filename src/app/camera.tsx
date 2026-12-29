@@ -1,3 +1,4 @@
+import { showSnackbar } from "@/components/AppSnackbar";
 import { Colors, Spacing } from "@/constants/theme";
 import { useApp } from "@/context/AppContext";
 import { Ionicons } from "@expo/vector-icons";
@@ -8,7 +9,6 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Platform,
   Pressable,
   StyleSheet,
@@ -51,10 +51,10 @@ export default function CameraScreen() {
         setPhotoUri(result.assets[0].uri);
       }
     } catch (err: any) {
-      Alert.alert(
-        "Gagal Memilih Gambar",
-        err?.message || "Tidak dapat memilih gambar dari perangkat.",
-      );
+      showSnackbar({
+        message: err?.message || "Tidak dapat memilih gambar dari perangkat.",
+        type: "error",
+      });
     }
   };
 
@@ -127,13 +127,16 @@ export default function CameraScreen() {
       if (photo?.uri) {
         setPhotoUri(photo.uri);
       } else {
-        Alert.alert("Gagal", "Foto tidak berhasil diambil. Silakan coba lagi.");
+        showSnackbar({
+          message: "Foto tidak berhasil diambil. Silakan coba lagi.",
+          type: "error",
+        });
       }
     } catch (err: any) {
-      Alert.alert(
-        "Kamera Error",
-        err?.message || "Tidak dapat mengambil foto saat ini.",
-      );
+      showSnackbar({
+        message: err?.message || "Tidak dapat mengambil foto saat ini.",
+        type: "error",
+      });
     } finally {
       setIsCapturing(false);
     }

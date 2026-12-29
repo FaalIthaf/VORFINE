@@ -2,95 +2,69 @@ import { AppInfoData, ChangelogRelease } from "../types";
 
 export const DEFAULT_CHANGELOGS: ChangelogRelease[] = [
   {
-    version: "2.1.0",
-    date: "27 Sep 2026",
+    version: "1.0.0",
+    date: "Desember 2026",
     isLatest: true,
     sections: [
       {
-        id: "bug-fixes-2.1.0",
-        title: "Bug Fixes & Perbaikan:",
-        icon: "🐛",
-        items: [
-          {
-            id: "fix-1",
-            tag: "Fix",
-            description: "Mengatasi crash saat membuka menu profil.",
-          },
-          {
-            id: "fix-2",
-            tag: "Fix",
-            description: "Memperbaiki lag pada loading daftar transaksi.",
-          },
-          {
-            id: "fix-3",
-            tag: "Fix",
-            description:
-              "Masalah tombol 'Submit' tidak merespons di beberapa perangkat.",
-          },
-        ],
-      },
-      {
-        id: "features-2.1.0",
-        title: "Fitur & Peningkatan Baru:",
+        id: "features-1.0.0",
+        title: "Fitur Utama Rilis Perdana:",
         icon: "🚀",
         items: [
           {
-            id: "feat-1",
-            tag: "New",
-            description: "Mode Gelap (Dark Mode) kini tersedia.",
-          },
-          {
-            id: "feat-2",
-            tag: "Imp",
-            description: "Sinkronisasi data 2x lebih cepat dari sebelumnya.",
-          },
-          {
-            id: "feat-3",
+            id: "feat-1.0.0-journal",
             tag: "New",
             description:
-              "Alert otomatis ketika pengeluaran mendekati batas budget.",
+              "Jurnal Harian kalender dengan ringkasan Surplus & Defisit per hari serta Arus Kas bulanan.",
           },
-        ],
-      },
-    ],
-  },
-  {
-    version: "1.2.0",
-    date: "10 Agu 2026",
-    sections: [
-      {
-        id: "features-1.2.0",
-        title: "Fitur & Peningkatan Baru:",
-        icon: "🚀",
-        items: [
           {
-            id: "feat-1.2-1",
+            id: "feat-1.0.0-budget",
             tag: "New",
             description:
-              "Pengelola Keuangan & Penjadwalan Aktivitas All-in-One.",
+              "Penganggaran Harian, Bulanan, dan Tahunan dengan reset otomatis setiap ganti hari serta indikator Terkendali, Siaga, dan Waspada!.",
           },
           {
-            id: "feat-1.2-2",
+            id: "feat-1.0.0-schedule",
             tag: "New",
-            description: "Marker Checklist penyelesaian aktivitas harian.",
+            description:
+              "Jadwal harian interaktif dengan pemilih waktu gulir (wheel picker), status Selesai, dan pengingat notifikasi lokal.",
           },
           {
-            id: "feat-1.2-3",
-            tag: "Imp",
-            description: "Navigasi tab responsif dengan transisi seamless.",
+            id: "feat-1.0.0-proof",
+            tag: "New",
+            description:
+              "Lampiran bukti transaksi opsional menggunakan Kamera maupun Dokumen (PDF/Gambar).",
+          },
+          {
+            id: "feat-1.0.0-cloud",
+            tag: "New",
+            description:
+              "Multi-profil keuangan, autentikasi akun, dan sinkronisasi data via Supabase Cloud.",
           },
         ],
       },
       {
-        id: "bug-fixes-1.2.0",
-        title: "Bug Fixes & Perbaikan:",
-        icon: "🐛",
+        id: "improvements-1.0.0",
+        title: "Penyempurnaan Antarmuka:",
+        icon: "✨",
         items: [
           {
-            id: "fix-1.2-1",
-            tag: "Fix",
+            id: "imp-1.0.0-snackbar",
+            tag: "Imp",
             description:
-              "Perbaikan format angka mata uang Rupiah pada kartu ringkasan.",
+              "Pemberitahuan aplikasi modern menggunakan Snackbar global yang seragam di Android, iOS, dan Web.",
+          },
+          {
+            id: "imp-1.0.0-profile",
+            tag: "Imp",
+            description:
+              "Tampilan modal Akun & Profil yang lega dan nyaman digunakan pada layar ponsel.",
+          },
+          {
+            id: "imp-1.0.0-scroll",
+            tag: "Imp",
+            description:
+              "Daftar jadwal scrollable di Dashboard (maks. 4 tampil) & Halaman Jadwal (maks. 5 tampil), serta pengurutan otomatis jadwal selesai ke bawah.",
           },
         ],
       },
@@ -99,74 +73,72 @@ export const DEFAULT_CHANGELOGS: ChangelogRelease[] = [
 ];
 
 export const DEFAULT_APP_INFO: AppInfoData = {
-  appName: "Vorfine",
-  version: "1.2.0",
-  releaseDate: "27 Sep 2026",
+  appName: "VORFÍNE",
+  version: "1.0.0",
   heroSubtitle:
-    "Aplikasi ini dibuat untuk membantu pengguna dalam mengelola keuangan dan produktivitas harian secara terpadu.",
+    "Aplikasi pengelola keuangan pribadi dan jadwal aktivitas harian yang terpadu, ringan, dan mudah digunakan.",
   aboutDescription:
-    "Aplikasi ini dirancang untuk membantumu mengelola keuangan dan produktivitas harian secara lebih teratur dan efisien.",
+    "VORFÍNE membantu kamu memantau arus kas harian, menjaga pengeluaran agar tetap sesuai anggaran, serta menata rutinitas harian dengan pengingat tepat waktu dalam satu aplikasi.",
   advantages: [
     {
       id: "adv-1",
       icon: "✨",
-      title: "Fitur Utama:",
-      description: "Pengelola Keuangan & Penjadwalan Aktivitas All-in-One.",
+      title: "Keuangan & Jadwal Terpadu",
+      description:
+        "Pantau pemasukan, pengeluaran, jurnal harian, anggaran, dan jadwal aktivitas dalam satu alur.",
     },
     {
       id: "adv-2",
       icon: "⚡",
-      title: "Performa Ringan & Cepat:",
-      description: "Navigasi responsif dan seamless.",
+      title: "Cepat & Responsif",
+      description:
+        "Antarmuka ringan dengan pembaruan otomatis real-time serta reset anggaran harian yang akurat.",
     },
     {
       id: "adv-3",
       icon: "🔒",
-      title: "Keamanan Data Terjamin:",
-      description: "Penyimpanan data lokal & terenkripsi.",
+      title: "Aman & Tersinkronisasi",
+      description:
+        "Mendukung penyimpanan lokal offline dan sinkronisasi akun aman melalui Supabase Cloud.",
     },
     {
       id: "adv-4",
       icon: "🎨",
-      title: "Antarmuka Simpel & Intuitif:",
-      description: "Desain modern yang mudah digunakan.",
+      title: "Desain Mobile Intuitif",
+      description:
+        "Tampilan bersih dengan indikator visual yang jelas, Snackbar modern, dan gestur yang nyaman.",
     },
   ],
   features: [
     {
-      id: "feat-sched",
-      title: "Pembuatan Jadwal & Aktivitas Harian",
+      id: "feat-journal",
+      title: "Jurnal Harian (Surplus & Defisit per hari)",
       icon: "calendar-outline",
     },
     {
-      id: "feat-alarm",
-      title: "Alarm & Notifikasi Pengingat",
-      icon: "notifications-outline",
-    },
-    {
-      id: "feat-checklist",
-      title: "Marker Penyelesaian Aktivitas / Checklist",
-      icon: "checkmark-circle-outline",
-    },
-    {
-      id: "feat-cashflow",
-      title: "Pencatatan Pemasukan & Pengeluaran",
-      icon: "wallet-outline",
-    },
-    {
       id: "feat-budget",
-      title: "Pembudgetan (Harian / Bulanan)",
+      title: "Penganggaran Harian, Bulanan & Tahunan (Auto-Reset Harian)",
       icon: "pie-chart-outline",
     },
     {
       id: "feat-alert",
-      title: "Alert & Warning saat mendekati limit budget",
+      title: "Indikator Terkendali, Siaga & Waspada! dengan Notifikasi",
       icon: "alert-circle-outline",
     },
     {
-      id: "feat-stats",
-      title: "Grafik & Visualisasi Statistik Keuangan + Produktivitas",
-      icon: "trending-up-outline",
+      id: "feat-schedule",
+      title: "Jadwal Harian & Pengingat Notifikasi Lokal",
+      icon: "alarm-outline",
+    },
+    {
+      id: "feat-proof",
+      title: "Bukti Transaksi Opsional (Kamera & Dokumen)",
+      icon: "document-attach-outline",
+    },
+    {
+      id: "feat-profile",
+      title: "Multi-Profil Keuangan & Sinkronisasi Cloud",
+      icon: "people-outline",
     },
   ],
   changelogs: DEFAULT_CHANGELOGS,

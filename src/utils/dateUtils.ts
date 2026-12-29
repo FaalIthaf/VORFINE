@@ -38,8 +38,10 @@ export const parseTransactionDate = (item: {
   // 1. Prioritas TERTINGGI: Periksa teks item.date
   // Karena ini adalah teks tanggal yang dilihat langsung oleh pengguna di kartu transaksi
   if (item.date) {
-    // Format: "28 Sep 2026", "28 September 2026", "28 Sep 2026, 14:00 WIB"
-    const match = item.date.match(/(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})(?:,\s*(\d{1,2}):(\d{1,2}))?/);
+    // Format: "28 Sep 2026", "28 September 2026", "28 Sep 2026, 14:00 WIB" atau "14.00 WIB"
+    const match = item.date.match(
+      /(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})(?:,\s*(\d{1,2})[:.](\d{1,2}))?/,
+    );
     if (match) {
       const day = parseInt(match[1], 10);
       const mStr = match[2].toLowerCase();

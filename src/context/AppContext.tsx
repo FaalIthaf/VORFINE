@@ -694,6 +694,61 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
   }, [profiles, selectedProfileId, user?.fullName]);
 
   const currentDayKey = `${currentTime.getFullYear()}-${currentTime.getMonth()}-${currentTime.getDate()}`;
+  const prevDayKeyRef = useRef<string>(currentDayKey);
+
+  // Otomatis reset ringkasan harian (dailyExpense, dll.) & simpan ke storage saat berganti hari
+  useEffect(() => {
+    if (prevDayKeyRef.current === currentDayKey) return;
+    const prevKey = prevDayKeyRef.current;
+    prevDayKeyRef.current = currentDayKey;
+
+    const [prevY, prevM, prevD] = prevKey.split("-").map(Number);
+    const [newY, newM, newD] = currentDayKey.split("-").map(Number);
+    const refDate = new Date(newY, newM, newD);
+
+    setCurrentYear((y) => (y === prevY ? newY : y));
+    setCurrentMonth((m) => (m === prevM ? newM : m));
+    setSelectedDayState((d) => (d === prevD ? newD : d));
+
+    setFinanceByProfile((prev) => {
+      const profileIds = new Set<string>([
+        ...Object.keys(prev),
+        ...Object.keys(transactionsByProfile),
+      ]);
+      if (profileIds.size === 0) return prev;
+
+      const updated: Record<string, FinanceData> = { ...prev };
+      let changed = false;
+      profileIds.forEach((pId) => {
+        if (!pId) return;
+        const existingFin =
+          prev[pId] ||
+          createDefaultFinanceData(INDONESIAN_MONTHS[refDate.getMonth()]);
+        const nextFin = computeFinanceSummaryFromTransactions(
+          transactionsByProfile[pId] || [],
+          existingFin,
+          refDate,
+        );
+        if (
+          !prev[pId] ||
+          nextFin.dailyExpense !== existingFin.dailyExpense ||
+          nextFin.monthlyExpense !== existingFin.monthlyExpense ||
+          nextFin.monthlyIncome !== existingFin.monthlyIncome ||
+          nextFin.yearlyExpense !== existingFin.yearlyExpense ||
+          nextFin.monthName !== existingFin.monthName
+        ) {
+          updated[pId] = nextFin;
+          changed = true;
+        }
+      });
+
+      if (changed) {
+        saveData(getAccountKey(STORAGE_KEYS.FINANCE), updated);
+        return updated;
+      }
+      return prev;
+    });
+  }, [currentDayKey, transactionsByProfile, getAccountKey]);
 
   const activeTransactions = useMemo(
     () => transactionsByProfile[selectedProfileId] || [],

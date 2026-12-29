@@ -1,3 +1,4 @@
+import { showSnackbar } from "@/components/AppSnackbar";
 import {
     BorderRadius,
     Colors,
@@ -7,7 +8,6 @@ import {
 import { useApp } from "@/context/AppContext";
 import { resolveNotificationNavigationTarget } from "@/services/notificationHelpers";
 import { NotificationItem } from "@/types";
-import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React, {
     useCallback,
@@ -24,7 +24,6 @@ import {
     StatusBar,
     StyleSheet,
     Text,
-    ToastAndroid,
     View,
 } from "react-native";
 import { NotificationCard } from "../components/NotificationCard";
@@ -47,28 +46,16 @@ export const NotificationScreen: React.FC = () => {
   // State Checkbox Filter "Belum Dibaca" (default false agar seluruh riwayat langsung tampil)
   const [isUnreadOnly, setIsUnreadOnly] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
-
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     return () => {
-      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
     };
   }, []);
 
   const showFeedback = useCallback((msg: string) => {
-    if (Platform.OS === "android") {
-      ToastAndroid.show(msg, ToastAndroid.SHORT);
-    } else {
-      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-      setToastMsg(msg);
-      toastTimerRef.current = setTimeout(() => {
-        setToastMsg((prev) => (prev === msg ? null : prev));
-      }, 2200);
-    }
+    showSnackbar({ message: msg, type: "success" });
   }, []);
 
   const handleBack = useCallback(() => {
@@ -258,14 +245,6 @@ export const NotificationScreen: React.FC = () => {
           />
         }
       />
-
-      {/* Non-blocking Toast Feedback (Web / iOS) */}
-      {toastMsg && (
-        <View style={styles.toastContainer}>
-          <Ionicons name="checkmark-circle" size={16} color={Colors.white} />
-          <Text style={styles.toastText}>{toastMsg}</Text>
-        </View>
-      )}
     </View>
   );
 };
@@ -303,28 +282,6 @@ const styles = StyleSheet.create({
     textAlign: "center",
     fontWeight: "500",
     lineHeight: 19,
-  },
-  toastContainer: {
-    position: "absolute",
-    bottom: 28,
-    alignSelf: "center",
-    backgroundColor: "#1F2937",
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.sm + 2,
-    borderRadius: BorderRadius.round,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.24,
-    shadowRadius: 6,
-    elevation: 8,
-  },
-  toastText: {
-    color: Colors.white,
-    fontSize: 12.5,
-    fontWeight: "600",
   },
 });
 

@@ -1,16 +1,15 @@
+import { BrandLogo } from "@/components/BrandLogo";
+import { Colors, Spacing } from "@/constants/theme";
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import {
   Platform,
   Pressable,
   StyleSheet,
-  Text,
   TextInput,
-  View,
+  View
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Colors, Spacing } from "@/constants/theme";
-import { BrandLogo } from "@/components/BrandLogo";
 
 interface ScheduleHeaderProps {
   searchQuery: string;
@@ -50,7 +49,7 @@ export const ScheduleHeader: React.FC<ScheduleHeaderProps> = ({
         <View style={styles.searchBarWrapper}>
           <TextInput
             style={styles.searchInput}
-            placeholder="Cari Transaksi"
+            placeholder="Cari Jadwal"
             placeholderTextColor="#98A2B3"
             value={searchQuery}
             onChangeText={onChangeSearchQuery}

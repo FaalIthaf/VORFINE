@@ -1,3 +1,4 @@
+import { showSnackbar } from "@/components/AppSnackbar";
 import {
   BorderRadius,
   Colors,
@@ -15,7 +16,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Alert,
   FlatList,
   ListRenderItem,
   Modal,
@@ -26,7 +26,6 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  ToastAndroid,
   View,
 } from "react-native";
 import { DetailHeader } from "../components/DetailHeader";
@@ -100,6 +99,7 @@ export const ExpenseDetailScreen: React.FC = () => {
   const [newNote, setNewNote] = useState<string>("");
   const [newDate, setNewDate] = useState<string>("");
   const [newReceiptUri, setNewReceiptUri] = useState<string | null>(null);
+  const [modalFormError, setModalFormError] = useState<string>("");
   const [previewReceiptItem, setPreviewReceiptItem] =
     useState<TransactionItem | null>(null);
   const [transactionToDelete, setTransactionToDelete] =
@@ -122,6 +122,7 @@ export const ExpenseDetailScreen: React.FC = () => {
     setNewCategory(EXPENSE_CATEGORIES[0]);
     setNewNote("");
     setNewReceiptUri(null);
+    setModalFormError("");
     let defaultDate = "";
     if (filterMode === "day" && selectedPeriod.options?.day) {
       const d = selectedPeriod.options.day;
@@ -145,15 +146,12 @@ export const ExpenseDetailScreen: React.FC = () => {
     setNewNote(item.note || "");
     setNewDate(item.date ? item.date.split(",")[0].trim() : "");
     setNewReceiptUri(item.receiptUri || null);
+    setModalFormError("");
     setIsAddModalVisible(true);
   }, []);
 
   const showFeedback = (msg: string) => {
-    if (Platform.OS === "android") {
-      ToastAndroid.show(msg, ToastAndroid.SHORT);
-    } else {
-      Alert.alert("VORFÍNE", msg);
-    }
+    showSnackbar({ message: msg, type: "success" });
   };
 
   const handleBack = () => {
@@ -234,16 +232,19 @@ export const ExpenseDetailScreen: React.FC = () => {
   const handleSaveNewExpense = () => {
     const amountNum = parseInt(newAmount.replace(/[^0-9]/g, ""), 10);
     if (!newTitle.trim()) {
-      Alert.alert("Perhatian", "Silakan masukkan keterangan pengeluaran.");
+      const msg = "Silakan masukkan keterangan pengeluaran.";
+      setModalFormError(msg);
+      showSnackbar({ message: msg, type: "warning" });
       return;
     }
     if (isNaN(amountNum) || amountNum <= 0) {
-      Alert.alert(
-        "Perhatian",
-        "Silakan masukkan nominal pengeluaran yang valid.",
-      );
+      const msg = "Silakan masukkan nominal pengeluaran yang valid.";
+      setModalFormError(msg);
+      showSnackbar({ message: msg, type: "warning" });
       return;
     }
+
+    setModalFormError("");
 
     if (editingTransaction) {
       updateTransaction(editingTransaction.id, {
@@ -514,7 +515,10 @@ export const ExpenseDetailScreen: React.FC = () => {
                 placeholder="Contoh: Makan siang, Bensin, Belanja..."
                 placeholderTextColor="#98A2B3"
                 value={newTitle}
-                onChangeText={setNewTitle}
+                onChangeText={(val) => {
+                  setNewTitle(val);
+                  if (modalFormError) setModalFormError("");
+                }}
               />
             </View>
 
@@ -534,7 +538,10 @@ export const ExpenseDetailScreen: React.FC = () => {
                 placeholderTextColor="#98A2B3"
                 keyboardType="numeric"
                 value={newAmount}
-                onChangeText={(val) => setNewAmount(formatThousandsInput(val))}
+                onChangeText={(val) => {
+                  setNewAmount(formatThousandsInput(val));
+                  if (modalFormError) setModalFormError("");
+                }}
               />
             </View>
 
@@ -560,6 +567,17 @@ export const ExpenseDetailScreen: React.FC = () => {
               onSelectDocument={(uri) => setNewReceiptUri(uri)}
               onRemovePhoto={() => setNewReceiptUri(null)}
             />
+
+            {modalFormError ? (
+              <View style={styles.modalFormErrorBanner}>
+                <Ionicons
+                  name="alert-circle-outline"
+                  size={16}
+                  color="#DC2626"
+                />
+                <Text style={styles.modalFormErrorText}>{modalFormError}</Text>
+              </View>
+            ) : null}
 
             <Pressable
               style={styles.submitModalBtn}
@@ -740,6 +758,24 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.md,
     alignItems: "center",
     marginTop: Spacing.xs,
+  },
+  modalFormErrorBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#FEF2F2",
+    borderWidth: 1,
+    borderColor: "#FECACA",
+    borderRadius: BorderRadius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: Spacing.sm,
+  },
+  modalFormErrorText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: "600",
+    color: "#DC2626",
   },
   submitModalBtnText: {
     color: Colors.white,

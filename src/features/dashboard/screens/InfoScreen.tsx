@@ -1,4 +1,15 @@
+import { BottomNavBar } from "@/components/BottomNavBar";
+import { Header } from "@/components/Header";
+import { BorderRadius, Colors, Spacing } from "@/constants/theme";
+import { DEFAULT_APP_INFO, DEFAULT_CHANGELOGS } from "@/data/appInfoData";
+import {
+  AppAdvantage,
+  AppInfoData,
+  ChangelogRelease,
+  TabType,
+} from "@/types";
 import { Ionicons } from "@expo/vector-icons";
+import { Image } from "expo-image";
 import React, { useState } from "react";
 import {
   Pressable,
@@ -8,17 +19,6 @@ import {
   Text,
   View,
 } from "react-native";
-import { BottomNavBar } from "@/components/BottomNavBar";
-import { BrandLogo } from "@/components/BrandLogo";
-import { Header } from "@/components/Header";
-import { BorderRadius, Colors, Spacing } from "@/constants/theme";
-import { DEFAULT_APP_INFO, DEFAULT_CHANGELOGS } from "@/data/appInfoData";
-import {
-  AppAdvantage,
-  AppInfoData,
-  ChangelogRelease,
-  TabType
-} from "@/types";
 
 export type InternalTabType = "about" | "changelog";
 
@@ -51,19 +51,14 @@ export const InfoScreen: React.FC<InfoScreenProps> = ({
   showBottomNav = true,
   onClose,
 }) => {
-  // Tab internal: "Tentang Aplikasi" (about) atau "Riwayat Update" (changelog)
   const [internalTab, setInternalTab] = useState<InternalTabType>("about");
-
-  // Versi changelog yang sedang dipilih (default: versi terbaru)
   const [selectedVersion, setSelectedVersion] = useState<string>(
     changelogs[0]?.version || appInfo.version,
   );
 
-  // Cari data changelog yang sedang aktif
   const currentChangelog =
     changelogs.find((c) => c.version === selectedVersion) || changelogs[0];
 
-  // Helper untuk rendering badge tag [Fix], [New], [Imp]
   const renderTagBadge = (tag: string) => {
     const normalizedTag = tag.trim().toLowerCase();
     let badgeBg = "#E8ECEF";
@@ -98,7 +93,7 @@ export const InfoScreen: React.FC<InfoScreenProps> = ({
         ]}
       >
         <Text style={[styles.tagBadgeText, { color: badgeTextColor }]}>
-          [{tag}]
+          {tag}
         </Text>
       </View>
     );
@@ -106,9 +101,10 @@ export const InfoScreen: React.FC<InfoScreenProps> = ({
 
   return (
     <View style={styles.container}>
-      <StatusBar {...({ barStyle: "light-content", backgroundColor: "#538389" } as any)} />
+      <StatusBar
+        {...({ barStyle: "light-content", backgroundColor: "#538389" } as any)}
+      />
 
-      {/* A. Header / App Bar */}
       {showHeader && (
         <Header
           currentProfileName={currentProfileName}
@@ -119,7 +115,6 @@ export const InfoScreen: React.FC<InfoScreenProps> = ({
         />
       )}
 
-      {/* Modal Close Button (jika dijalankan sebagai modal) */}
       {onClose && (
         <View style={styles.modalBar}>
           <Pressable
@@ -135,47 +130,51 @@ export const InfoScreen: React.FC<InfoScreenProps> = ({
         </View>
       )}
 
-      {/* Konten Scrollable */}
       <ScrollView
         style={styles.scrollArea}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* B. Hero Section (Info Aplikasi) */}
+        {/* Hero Section dengan Logo Terbaru & Version 1.0.0 */}
         <View style={styles.heroCard}>
           <View style={styles.heroTopRow}>
-            {/* Logo Vorfine - Synchronized with Header Logo */}
-            <View style={styles.heroLogoWrapper}>
-              <BrandLogo color={Colors.primary} size="medium" align="flex-start" />
+            <View style={styles.heroIconFrame}>
+              <Image
+                source={require("../../../../assets/images/icon.png")}
+                style={styles.heroIconImage}
+                contentFit="cover"
+                accessibilityLabel="Logo aplikasi VORFÍNE"
+              />
             </View>
 
-            {/* Nama & Versi Aplikasi */}
             <View style={styles.heroInfoWrapper}>
               <Text style={styles.appNameText}>{appInfo.appName}</Text>
-              <Text style={styles.appVersionText}>
-                Version {appInfo.version}
-              </Text>
+              <View style={styles.versionMetaRow}>
+                <View style={styles.versionBadge}>
+                  <Text style={styles.versionBadgePillText}>
+                    Version {appInfo.version}
+                  </Text>
+                </View>
+                {appInfo.releaseDate ? (
+                  <Text style={styles.releaseDateText}>
+                    • {appInfo.releaseDate}
+                  </Text>
+                ) : null}
+              </View>
             </View>
           </View>
 
-          {/* Garis Pembatas */}
           <View style={styles.heroDivider} />
 
-          {/* Subtitle Ringkas */}
           <View style={styles.heroBottomSection}>
-            <Text style={styles.heroAboutTitle}>Tentang Aplikasi</Text>
+            <Text style={styles.heroAboutTitle}>Ringkasan Aplikasi</Text>
             <Text style={styles.heroSubtitleText}>{appInfo.heroSubtitle}</Text>
           </View>
         </View>
 
-        {/* C. Tab Navigation Internal / Segmented Control */}
+        {/* Segmented Tab Control */}
         <View style={styles.tabNavContainer}>
-          <View style={styles.tabNavHeader}>
-            <Text style={styles.tabNavLabel}>TAB NAVIGATION</Text>
-          </View>
-
           <View style={styles.segmentedRow}>
-            {/* Tab 1: Tentang Aplikasi */}
             <Pressable
               style={({ pressed }) => [
                 styles.segmentButton,
@@ -202,7 +201,6 @@ export const InfoScreen: React.FC<InfoScreenProps> = ({
               </Text>
             </Pressable>
 
-            {/* Tab 2: Riwayat Update */}
             <Pressable
               style={({ pressed }) => [
                 styles.segmentButton,
@@ -231,31 +229,28 @@ export const InfoScreen: React.FC<InfoScreenProps> = ({
           </View>
         </View>
 
-        {/* D. KONTEN TAB 1: TENTANG APLIKASI */}
+        {/* Tab 1: Tentang Aplikasi */}
         {internalTab === "about" && (
           <View style={styles.tabContentContainer}>
-            {/* Header Section */}
             <View style={styles.sectionHeaderRow}>
               <Ionicons
                 name="sparkles"
-                size={18}
+                size={17}
                 color="#538389"
                 style={styles.sectionIcon}
               />
-              <Text style={styles.sectionTitle}>TENTANG APLIKASI</Text>
+              <Text style={styles.sectionTitle}>TENTANG {appInfo.appName}</Text>
             </View>
 
-            {/* Deskripsi Aplikasi */}
             <View style={styles.descCard}>
               <Text style={styles.descText}>{appInfo.aboutDescription}</Text>
             </View>
 
-            {/* Daftar Keunggulan */}
             <View style={styles.advantagesContainer}>
               <View style={styles.featuresHeaderRow}>
-                <Ionicons name="sparkles" size={18} color="#538389" />
+                <Ionicons name="star-outline" size={18} color="#538389" />
                 <Text style={styles.featuresHeaderText}>
-                  Keunggulan Utama Vorfine
+                  Keunggulan Utama {appInfo.appName}
                 </Text>
               </View>
               <View style={styles.advantagesList}>
@@ -276,12 +271,11 @@ export const InfoScreen: React.FC<InfoScreenProps> = ({
               </View>
             </View>
 
-            {/* Fitur Utama Vorfine (All-in-One Checklist) */}
             <View style={styles.featuresCard}>
               <View style={styles.featuresHeaderRow}>
-                <Ionicons name="sparkles" size={18} color="#538389" />
+                <Ionicons name="layers-outline" size={18} color="#538389" />
                 <Text style={styles.featuresHeaderText}>
-                  Fitur Unggulan All-in-One
+                  Fitur Utama Aplikasi
                 </Text>
               </View>
 
@@ -291,7 +285,7 @@ export const InfoScreen: React.FC<InfoScreenProps> = ({
                     <Ionicons
                       name="checkmark-circle"
                       size={18}
-                      color="#538389"
+                      color="#16A34A"
                       style={styles.featureCheckIcon}
                     />
                     <Text style={styles.featureItemTitle}>{feat.title}</Text>
@@ -301,9 +295,109 @@ export const InfoScreen: React.FC<InfoScreenProps> = ({
             </View>
           </View>
         )}
+
+        {/* Tab 2: Riwayat Update (Changelog) */}
+        {internalTab === "changelog" && currentChangelog && (
+          <View style={styles.tabContentContainer}>
+            <View style={styles.sectionHeaderRow}>
+              <Ionicons
+                name="git-branch-outline"
+                size={17}
+                color="#538389"
+                style={styles.sectionIcon}
+              />
+              <Text style={styles.sectionTitle}>RIWAYAT UPDATE</Text>
+            </View>
+
+            {changelogs.length > 1 && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.versionPillsContainer}
+              >
+                {changelogs.map((rel) => {
+                  const isActive = rel.version === currentChangelog.version;
+                  return (
+                    <Pressable
+                      key={rel.version}
+                      style={[
+                        styles.versionPill,
+                        isActive && styles.versionPillActive,
+                      ]}
+                      onPress={() => setSelectedVersion(rel.version)}
+                    >
+                      <Text
+                        style={[
+                          styles.versionPillText,
+                          isActive && styles.versionPillTextActive,
+                        ]}
+                      >
+                        v{rel.version}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            )}
+
+            <View style={styles.versionReleaseCard}>
+              <View style={styles.versionBadgeRow}>
+                <View>
+                  <Text style={styles.versionBadgeTitle}>
+                    Versi {currentChangelog.version}
+                  </Text>
+                  <Text style={styles.versionReleaseDateText}>
+                    Dirilis {currentChangelog.date}
+                  </Text>
+                </View>
+                {currentChangelog.isLatest && (
+                  <View style={styles.latestTag}>
+                    <Text style={styles.latestTagText}>Terbaru</Text>
+                  </View>
+                )}
+              </View>
+
+              <View style={styles.cardDivider} />
+
+              {currentChangelog.sections.map((section, idx) => (
+                <View
+                  key={section.id}
+                  style={idx > 0 ? styles.sectionMarginTop : undefined}
+                >
+                  <View style={styles.changelogCategoryRow}>
+                    <Text style={styles.categoryEmoji}>{section.icon}</Text>
+                    <Text style={styles.categoryTitle}>{section.title}</Text>
+                  </View>
+
+                  <View style={styles.changelogItemsList}>
+                    {section.items.map((item) => (
+                      <View key={item.id} style={styles.changelogItemRow}>
+                        {renderTagBadge(item.tag)}
+                        <Text style={styles.itemDescriptionText}>
+                          {item.description}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              ))}
+            </View>
+
+            <View style={styles.changelogFooter}>
+              <Ionicons
+                name="checkmark-done-circle-outline"
+                size={16}
+                color="#7F8C8D"
+              />
+              <Text style={styles.changelogFooterText}>
+                Kamu menggunakan versi terbaru ({appInfo.appName} v
+                {appInfo.version})
+              </Text>
+            </View>
+          </View>
+        )}
       </ScrollView>
 
-      {/* F. Bottom Navigation Bar */}
       {showBottomNav && (
         <BottomNavBar
           activeTab={activeNavTab}
@@ -317,7 +411,7 @@ export const InfoScreen: React.FC<InfoScreenProps> = ({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#F5F5F5",
+    backgroundColor: "#F5F7F8",
   },
   modalBar: {
     flexDirection: "row",
@@ -351,50 +445,77 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.xxl + 10,
   },
 
-  // B. Hero Section
+  // Hero Section
   heroCard: {
     backgroundColor: Colors.white,
-    borderRadius: BorderRadius.lg,
+    borderRadius: BorderRadius.xl,
     padding: Spacing.lg,
     marginBottom: Spacing.md,
     borderWidth: 1,
     borderColor: "#E2E8F0",
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
     elevation: 2,
   },
   heroTopRow: {
     flexDirection: "row",
     alignItems: "center",
+    gap: 14,
   },
-  heroLogoWrapper: {
-    width: 105,
-    height: 48,
-    justifyContent: "center",
-    alignItems: "flex-start",
-    marginRight: Spacing.md,
+  heroIconFrame: {
+    width: 64,
+    height: 64,
+    borderRadius: 16,
+    overflow: "hidden",
+    backgroundColor: Colors.primary,
+    borderWidth: 1,
+    borderColor: "rgba(15, 23, 42, 0.08)",
+    shadowColor: "#0F172A",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 8,
+    elevation: 4,
   },
-  heroLogoImage: {
+  heroIconImage: {
     width: "100%",
     height: "100%",
   },
   heroInfoWrapper: {
     flex: 1,
     justifyContent: "center",
+    gap: 6,
   },
   appNameText: {
-    fontSize: 19,
+    fontSize: 22,
     fontWeight: "800",
-    color: "#2C3E50",
-    letterSpacing: 0.3,
+    color: "#0F172A",
+    letterSpacing: 0.6,
   },
-  appVersionText: {
-    fontSize: 14,
+  versionMetaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  versionBadge: {
+    backgroundColor: "#E0F2F1",
+    borderColor: "#99F6E4",
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: BorderRadius.round,
+  },
+  versionBadgePillText: {
+    fontSize: 12,
     fontWeight: "700",
-    color: "#538389",
-    marginTop: 2,
+    color: Colors.primary,
+  },
+  releaseDateText: {
+    fontSize: 12.5,
+    fontWeight: "500",
+    color: "#64748B",
   },
   heroDivider: {
     height: 1,
@@ -405,22 +526,22 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   heroAboutTitle: {
-    fontSize: 15,
+    fontSize: 14.5,
     fontWeight: "700",
-    color: "#2C3E50",
+    color: "#0F172A",
     marginBottom: 4,
   },
   heroSubtitleText: {
     fontSize: 13,
-    color: "#556677",
+    color: "#475569",
     lineHeight: 19,
   },
 
-  // C. Tab Navigation Internal
+  // Tab Navigation Internal
   tabNavContainer: {
     backgroundColor: Colors.white,
     borderRadius: BorderRadius.lg,
-    padding: Spacing.sm + 2,
+    padding: 6,
     marginBottom: Spacing.md,
     borderWidth: 1,
     borderColor: "#E2E8F0",
@@ -430,22 +551,12 @@ const styles = StyleSheet.create({
     shadowRadius: 3,
     elevation: 1,
   },
-  tabNavHeader: {
-    paddingHorizontal: Spacing.sm,
-    paddingTop: 4,
-    paddingBottom: 6,
-  },
-  tabNavLabel: {
-    fontSize: 11,
-    fontWeight: "800",
-    color: "#538389",
-    letterSpacing: 1.2,
-  },
   segmentedRow: {
     flexDirection: "row",
-    backgroundColor: "#EDF2F7",
+    backgroundColor: "#F1F5F9",
     borderRadius: BorderRadius.md,
     padding: 4,
+    gap: 4,
   },
   segmentButton: {
     flex: 1,
@@ -490,16 +601,16 @@ const styles = StyleSheet.create({
     marginRight: 6,
   },
   sectionTitle: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: "800",
-    color: "#2C3E50",
-    letterSpacing: 0.4,
+    color: "#0F172A",
+    letterSpacing: 0.5,
   },
 
-  // D. Tab 1 Content: Tentang Aplikasi
+  // Tab 1 Content: Tentang Aplikasi
   descCard: {
     backgroundColor: Colors.white,
-    borderRadius: BorderRadius.md,
+    borderRadius: BorderRadius.lg,
     padding: Spacing.md,
     borderLeftWidth: 4,
     borderLeftColor: "#538389",
@@ -522,14 +633,14 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
   },
   advantagesList: {
-    gap: 10,
+    gap: 12,
   },
   advantageRow: {
     flexDirection: "row",
     alignItems: "flex-start",
   },
   advCheckIcon: {
-    marginRight: 8,
+    marginRight: 10,
     marginTop: 1,
   },
   advTextWrapper: {
@@ -538,7 +649,7 @@ const styles = StyleSheet.create({
   advTitleText: {
     fontSize: 13.5,
     fontWeight: "700",
-    color: "#1E293B",
+    color: "#0F172A",
     marginBottom: 2,
   },
   advDescText: {
@@ -547,7 +658,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
 
-  // Fitur Lengkap Card
+  // Fitur Utama Card
   featuresCard: {
     backgroundColor: Colors.white,
     borderRadius: BorderRadius.lg,
@@ -566,8 +677,8 @@ const styles = StyleSheet.create({
   featuresHeaderText: {
     fontSize: 14,
     fontWeight: "700",
-    color: "#2C3E50",
-    marginLeft: 6,
+    color: "#0F172A",
+    marginLeft: 7,
   },
   featuresGrid: {
     gap: 10,
@@ -577,24 +688,25 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   featureCheckIcon: {
-    marginRight: 8,
+    marginRight: 9,
   },
   featureItemTitle: {
     fontSize: 13,
     color: "#334155",
     fontWeight: "500",
     flex: 1,
+    lineHeight: 18,
   },
 
-  // E. Tab 2 Content: Changelog
+  // Tab 2 Content: Changelog
   versionPillsContainer: {
     flexDirection: "row",
     marginBottom: Spacing.sm + 2,
     gap: 8,
   },
   versionPill: {
-    paddingVertical: 5,
-    paddingHorizontal: 12,
+    paddingVertical: 6,
+    paddingHorizontal: 14,
     borderRadius: BorderRadius.round,
     backgroundColor: "#E2E8F0",
   },
@@ -620,7 +732,7 @@ const styles = StyleSheet.create({
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.05,
-    shadowRadius: 3,
+    shadowRadius: 4,
     elevation: 2,
   },
   versionBadgeRow: {
@@ -628,24 +740,29 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
     flexWrap: "wrap",
-    gap: 6,
+    gap: 8,
   },
   versionBadgeTitle: {
-    fontSize: 14.5,
+    fontSize: 16,
     fontWeight: "800",
-    color: "#1E293B",
+    color: "#0F172A",
     letterSpacing: 0.2,
+  },
+  versionReleaseDateText: {
+    fontSize: 12.5,
+    color: "#64748B",
+    marginTop: 2,
   },
   latestTag: {
     backgroundColor: "#DCFCE7",
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
     borderRadius: BorderRadius.round,
     borderWidth: 1,
     borderColor: "#86EFAC",
   },
   latestTagText: {
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: "700",
     color: "#16A34A",
   },
@@ -654,7 +771,6 @@ const styles = StyleSheet.create({
     backgroundColor: "#F1F5F9",
     marginVertical: Spacing.md,
   },
-  changelogSectionWrapper: {},
   sectionMarginTop: {
     marginTop: Spacing.md + 4,
   },
@@ -670,28 +786,24 @@ const styles = StyleSheet.create({
   categoryTitle: {
     fontSize: 14,
     fontWeight: "700",
-    color: "#1E293B",
+    color: "#0F172A",
   },
   changelogItemsList: {
-    paddingLeft: 4,
-    gap: 8,
+    gap: 10,
   },
   changelogItemRow: {
     flexDirection: "row",
     alignItems: "flex-start",
-  },
-  bulletDot: {
-    fontSize: 14,
-    color: "#64748B",
-    marginRight: 6,
-    marginTop: 1,
+    gap: 8,
   },
   tagBadge: {
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-    borderRadius: 4,
+    minWidth: 38,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
     borderWidth: 1,
-    marginRight: 7,
+    alignItems: "center",
+    justifyContent: "center",
     marginTop: 1,
   },
   tagBadgeText: {
@@ -711,11 +823,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     paddingVertical: Spacing.sm,
+    gap: 6,
   },
   changelogFooterText: {
     fontSize: 12,
-    color: "#7F8C8D",
-    marginLeft: 6,
+    color: "#64748B",
     fontWeight: "500",
   },
   pressedState: {

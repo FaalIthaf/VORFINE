@@ -1,6 +1,13 @@
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { BorderRadius, Colors, Spacing } from "@/constants/theme";
 import { ScheduleCategory, ScheduleItem } from "@/types";
 
@@ -12,6 +19,7 @@ export interface ScheduleSectionProps {
   showDeleteButton?: boolean;
   onPressDateDropdown?: () => void;
   sectionTitle?: string;
+  maxVisibleItems?: number;
 }
 
 const ScheduleSectionComponent: React.FC<ScheduleSectionProps> = ({
@@ -22,6 +30,7 @@ const ScheduleSectionComponent: React.FC<ScheduleSectionProps> = ({
   showDeleteButton = false,
   onPressDateDropdown,
   sectionTitle,
+  maxVisibleItems,
 }) => {
   const getCategoryStyles = (category: ScheduleCategory) => {
     switch (category) {
@@ -37,6 +46,112 @@ const ScheduleSectionComponent: React.FC<ScheduleSectionProps> = ({
         return Colors.category.rutinitas;
     }
   };
+
+  const shouldScroll = Boolean(maxVisibleItems && items.length > maxVisibleItems);
+  const estimatedCardHeight = showDeleteButton ? 84 : 72;
+  const maxListHeight = maxVisibleItems
+    ? maxVisibleItems * estimatedCardHeight +
+      Math.max(0, maxVisibleItems - 1) * Spacing.sm
+    : undefined;
+
+  const renderItems = items.map((item, index) => {
+    const catStyle = getCategoryStyles(item.category);
+
+    return (
+      <View key={item.id || String(index)} style={styles.itemCard}>
+        {/* Item Top: Time, Category & Completed Badge */}
+        <View style={styles.itemTopRow}>
+          <Text style={styles.timeText} numberOfLines={1}>
+            {item.time}
+          </Text>
+          <View style={styles.badgesRow}>
+            <View
+              style={[
+                styles.categoryBadge,
+                {
+                  backgroundColor: catStyle.bg,
+                  borderColor: catStyle.border,
+                },
+              ]}
+            >
+              <Text style={[styles.categoryText, { color: catStyle.text }]}>
+                {item.category}
+              </Text>
+            </View>
+            {item.completed && (
+              <View style={styles.completedBadge}>
+                <Text style={styles.completedBadgeText}>Selesai</Text>
+              </View>
+            )}
+          </View>
+        </View>
+
+        {/* Item Bottom: Title & Action (Delete / Checkbox) */}
+        <View style={styles.itemBottomRow}>
+          <Text
+            style={[
+              styles.itemTitle,
+              item.completed && styles.itemTitleCompleted,
+            ]}
+            numberOfLines={1}
+          >
+            {item.title}
+          </Text>
+
+          <View style={styles.actionsGroup}>
+            {/* Delete Button (shown in Schedule & Calendar View) */}
+            {showDeleteButton && onDelete && (
+              <Pressable
+                style={({ pressed }) => [
+                  styles.deleteButton,
+                  pressed && styles.pressedState,
+                ]}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                onPress={(e) => {
+                  e?.stopPropagation?.();
+                  onDelete(item.id);
+                }}
+                {...({
+                  onClick: (e: any) => {
+                    e?.stopPropagation?.();
+                    onDelete(item.id);
+                  },
+                } as any)}
+                accessibilityRole="button"
+                accessibilityLabel={`Hapus jadwal ${item.title}`}
+              >
+                <Ionicons
+                  name="trash-outline"
+                  size={18}
+                  color="#667085"
+                  style={{ pointerEvents: "none" }}
+                />
+              </Pressable>
+            )}
+
+            {/* Checkbox Button */}
+            {!showDeleteButton && onToggleComplete && (
+              <Pressable
+                style={({ pressed }) => [
+                  styles.checkbox,
+                  item.completed && styles.checkboxCompleted,
+                  pressed && styles.pressedState,
+                ]}
+                onPress={() => onToggleComplete(item.id)}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: item.completed }}
+                accessibilityLabel={`Tandai selesai untuk ${item.title}`}
+              >
+                {item.completed && (
+                  <Ionicons name="checkmark" size={16} color={Colors.white} />
+                )}
+              </Pressable>
+            )}
+          </View>
+        </View>
+      </View>
+    );
+  });
 
   return (
     <View style={styles.outerWrapper}>
@@ -72,104 +187,19 @@ const ScheduleSectionComponent: React.FC<ScheduleSectionProps> = ({
               Belum ada jadwal untuk tanggal ini.
             </Text>
           </View>
-        ) : (
-          <View style={styles.itemsList}>
-            {items.map((item, index) => {
-              const catStyle = getCategoryStyles(item.category);
-
-              return (
-                <View key={`${item.id}-${index}`} style={styles.itemCard}>
-                  {/* Item Top: Time & Category */}
-                  <View style={styles.itemTopRow}>
-                    <Text style={styles.timeText}>{item.time}</Text>
-                    <View
-                      style={[
-                        styles.categoryBadge,
-                        {
-                          backgroundColor: catStyle.bg,
-                          borderColor: catStyle.border,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[styles.categoryText, { color: catStyle.text }]}
-                      >
-                        {item.category}
-                      </Text>
-                    </View>
-                  </View>
-
-                  {/* Item Bottom: Title & Action (Delete / Checkbox) */}
-                  <View style={styles.itemBottomRow}>
-                    <Text
-                      style={[
-                        styles.itemTitle,
-                        item.completed && styles.itemTitleCompleted,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {item.title}
-                    </Text>
-
-                    <View style={styles.actionsGroup}>
-                      {/* Delete Button (shown in Schedule & Calendar View) */}
-                      {showDeleteButton && onDelete && (
-                        <Pressable
-                          style={({ pressed }) => [
-                            styles.deleteButton,
-                            pressed && styles.pressedState,
-                          ]}
-                          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-                          onPress={(e) => {
-                            e?.stopPropagation?.();
-                            onDelete(item.id);
-                          }}
-                          {...({
-                            onClick: (e: any) => {
-                              e?.stopPropagation?.();
-                              onDelete(item.id);
-                            },
-                          } as any)}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Hapus jadwal ${item.title}`}
-                        >
-                          <Ionicons
-                            name="trash-outline"
-                            size={18}
-                            color="#667085"
-                            style={{ pointerEvents: "none" }}
-                          />
-                        </Pressable>
-                      )}
-
-                      {/* Checkbox Button */}
-                      {!showDeleteButton && onToggleComplete && (
-                        <Pressable
-                          style={({ pressed }) => [
-                            styles.checkbox,
-                            item.completed && styles.checkboxCompleted,
-                            pressed && styles.pressedState,
-                          ]}
-                          onPress={() => onToggleComplete(item.id)}
-                          accessibilityRole="checkbox"
-                          accessibilityState={{ checked: item.completed }}
-                          accessibilityLabel={`Tandai selesai untuk ${item.title}`}
-                        >
-                          {item.completed && (
-                            <Ionicons
-                              name="checkmark"
-                              size={16}
-                              color={Colors.white}
-                            />
-                          )}
-                        </Pressable>
-                      )}
-                    </View>
-                  </View>
-                </View>
-              );
-            })}
+        ) : shouldScroll ? (
+          <View>
+            <ScrollView
+              style={[styles.itemsScrollView, { maxHeight: maxListHeight }]}
+              contentContainerStyle={styles.itemsList}
+              nestedScrollEnabled={true}
+              showsVerticalScrollIndicator={true}
+            >
+              {renderItems}
+            </ScrollView>
           </View>
+        ) : (
+          <View style={styles.itemsList}>{renderItems}</View>
         )}
       </View>
     </View>
@@ -235,8 +265,18 @@ const styles = StyleSheet.create({
     fontSize: 13,
     textAlign: "center",
   },
+  itemsScrollView: {
+    flexGrow: 0,
+  },
   itemsList: {
     gap: Spacing.sm,
+  },
+  scrollHintText: {
+    color: "#667085",
+    fontSize: 11,
+    fontWeight: "500",
+    textAlign: "center",
+    marginTop: Spacing.xs + 2,
   },
   itemCard: {
     backgroundColor: "#F8F9FA",
@@ -250,12 +290,20 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
+    gap: 8,
     marginBottom: 4,
   },
   timeText: {
     color: "#667085",
     fontSize: 12,
     fontWeight: "500",
+    flexShrink: 1,
+  },
+  badgesRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    flexShrink: 0,
   },
   categoryBadge: {
     paddingHorizontal: 8,
@@ -264,6 +312,19 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   categoryText: {
+    fontSize: 11,
+    fontWeight: "600",
+  },
+  completedBadge: {
+    backgroundColor: "#DCFCE7",
+    borderColor: "#86EFAC",
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: BorderRadius.round,
+  },
+  completedBadgeText: {
+    color: "#16A34A",
     fontSize: 11,
     fontWeight: "600",
   },

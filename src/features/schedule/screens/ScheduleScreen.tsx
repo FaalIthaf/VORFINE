@@ -9,10 +9,10 @@ import {
   StatusBar,
   StyleSheet,
   Text,
-  ToastAndroid,
   View,
 } from "react-native";
 import { AddScheduleModal } from "../components/AddScheduleModal";
+import { showSnackbar } from "@/components/AppSnackbar";
 import { BottomNavBar } from "@/components/BottomNavBar";
 import { CalendarWidget } from "@/features/dashboard/components/CalendarWidget";
 import { ScheduleHeader } from "../components/ScheduleHeader";
@@ -52,8 +52,6 @@ export const ScheduleScreen: React.FC = () => {
   const [scheduleToDelete, setScheduleToDelete] = useState<ScheduleItem | null>(
     null,
   );
-  const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
-  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handledNotifKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -86,26 +84,8 @@ export const ScheduleScreen: React.FC = () => {
     }
   }, [params.dateKey, params.notifTrigger, selectDateByKey, router]);
 
-  useEffect(() => {
-    return () => {
-      if (feedbackTimerRef.current) {
-        clearTimeout(feedbackTimerRef.current);
-      }
-    };
-  }, []);
-
   const showFeedback = useCallback((msg: string) => {
-    if (Platform.OS === "android") {
-      ToastAndroid.show(msg, ToastAndroid.SHORT);
-    } else {
-      if (feedbackTimerRef.current) {
-        clearTimeout(feedbackTimerRef.current);
-      }
-      setFeedbackMessage(msg);
-      feedbackTimerRef.current = setTimeout(() => {
-        setFeedbackMessage(null);
-      }, 2500);
-    }
+    showSnackbar({ message: msg, type: "success" });
   }, []);
 
   const handleDelete = useCallback(
@@ -163,6 +143,7 @@ export const ScheduleScreen: React.FC = () => {
       <ScrollView
         style={styles.scrollArea}
         contentContainerStyle={styles.scrollContent}
+        nestedScrollEnabled={true}
         showsVerticalScrollIndicator={false}
       >
         {/* Monthly Calendar Grid Widget */}
@@ -181,6 +162,7 @@ export const ScheduleScreen: React.FC = () => {
           sectionTitle="Jadwal Saya"
           currentDateText={`${formattedSelectedDate} • ${currentTimeStr}`}
           items={filteredSchedules}
+          maxVisibleItems={5}
           showDeleteButton={true}
           onDelete={handleDelete}
         />
@@ -281,14 +263,6 @@ export const ScheduleScreen: React.FC = () => {
         defaultDateKey={selectedDateKey}
         defaultFormattedDate={formattedSelectedDate}
       />
-
-      {/* Toast Feedback Notification */}
-      {feedbackMessage && (
-        <View style={styles.toastContainer}>
-          <Ionicons name="checkmark-circle" size={18} color={Colors.white} />
-          <Text style={styles.toastText}>{feedbackMessage}</Text>
-        </View>
-      )}
 
       {/* Bottom Navigation Bar */}
       <BottomNavBar activeTab="schedule" onSelectTab={handleTabSelect} />
@@ -420,30 +394,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "700",
     color: Colors.white,
-  },
-  // Toast Notification Styles
-  toastContainer: {
-    position: "absolute",
-    bottom: 84,
-    alignSelf: "center",
-    backgroundColor: "#1F2937",
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.sm + 2,
-    borderRadius: BorderRadius.round,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Spacing.xs + 2,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.25,
-    shadowRadius: 5,
-    elevation: 8,
-    zIndex: 9999,
-  },
-  toastText: {
-    color: Colors.white,
-    fontSize: 13,
-    fontWeight: "600",
   },
 });
 

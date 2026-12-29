@@ -1,3 +1,4 @@
+import { showSnackbar } from "@/components/AppSnackbar";
 import { BottomNavBar } from "@/components/BottomNavBar";
 import { BrandLogo } from "@/components/BrandLogo";
 import { BorderRadius, Colors, Spacing } from "@/constants/theme";
@@ -12,7 +13,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
 import {
-  Alert,
   Modal,
   Platform,
   Pressable,
@@ -21,7 +21,6 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  ToastAndroid,
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -158,7 +157,6 @@ export const FinanceScreen: React.FC = () => {
 
   // 6. Budget Edit State (Daily, Monthly, and Annual)
   const [isEditingBudget, setIsEditingBudget] = useState(false);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [formError, setFormError] = useState<string>("");
   const [savedSuccessInfo, setSavedSuccessInfo] = useState<{
     type: "income" | "expense";
@@ -167,45 +165,33 @@ export const FinanceScreen: React.FC = () => {
     category: string;
     dateLabel: string;
   } | null>(null);
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (toastTimerRef.current) {
-        clearTimeout(toastTimerRef.current);
-      }
-    };
-  }, []);
-  const [tempDailyBudget, setTempDailyBudget] = useState(
-    financeData.dailyBudget.toString(),
+  const formatThousandsInput = (raw: string): string => {
+    const digits = raw.replace(/[^0-9]/g, "").replace(/^0+/, "");
+    if (!digits) return "";
+    return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  };
+  const [tempDailyBudget, setTempDailyBudget] = useState(() =>
+    financeData.dailyBudget > 0
+      ? formatThousandsInput(String(financeData.dailyBudget))
+      : "",
   );
-  const [tempMonthlyBudget, setTempMonthlyBudget] = useState(
-    financeData.monthlyBudget.toString(),
+  const [tempMonthlyBudget, setTempMonthlyBudget] = useState(() =>
+    financeData.monthlyBudget > 0
+      ? formatThousandsInput(String(financeData.monthlyBudget))
+      : "",
   );
-  const [tempYearlyBudget, setTempYearlyBudget] = useState(
-    (financeData.yearlyBudget || 0).toString(),
+  const [tempYearlyBudget, setTempYearlyBudget] = useState(() =>
+    (financeData.yearlyBudget || 0) > 0
+      ? formatThousandsInput(String(financeData.yearlyBudget))
+      : "",
   );
 
   const showFeedback = (msg: string) => {
-    if (Platform.OS === "android") {
-      ToastAndroid.show(msg, ToastAndroid.SHORT);
-    } else {
-      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-      setToastMsg(msg);
-      toastTimerRef.current = setTimeout(() => {
-        setToastMsg((prev) => (prev === msg ? null : prev));
-      }, 2600);
-    }
+    showSnackbar({ message: msg, type: "success" });
   };
 
   const formatRupiah = (val: number): string => {
     return "Rp " + val.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".") + ",00";
-  };
-
-  const formatThousandsInput = (raw: string): string => {
-    const digits = raw.replace(/[^0-9]/g, "");
-    if (!digits) return "";
-    return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
   };
 
   // Calculations for Daily Budget Alert System
@@ -287,17 +273,13 @@ export const FinanceScreen: React.FC = () => {
     if (isNaN(amountNum) || amountNum <= 0) {
       const msg = "Silakan masukkan nominal transaksi yang valid.";
       setFormError(msg);
-      if (Platform.OS !== "web") {
-        Alert.alert("Perhatian", msg);
-      }
+      showSnackbar({ message: msg, type: "warning" });
       return;
     }
     if (!transTitle.trim()) {
       const msg = "Silakan masukkan keterangan transaksi.";
       setFormError(msg);
-      if (Platform.OS !== "web") {
-        Alert.alert("Perhatian", msg);
-      }
+      showSnackbar({ message: msg, type: "warning" });
       return;
     }
 
@@ -481,22 +463,27 @@ export const FinanceScreen: React.FC = () => {
             <View>
               <Text style={styles.cardSectionTitle}>Penganggaran</Text>
               <Text style={styles.cardSectionSub}>
-                Bulan {financeData.monthName} 2026 & Tahunan
+                Bulan {financeData.monthName} {currentTime.getFullYear()} &
+                Tahunan
               </Text>
             </View>
             <Pressable
               style={styles.editBudgetButton}
               onPress={() => {
                 setTempDailyBudget(
-                  formatThousandsInput(financeData.dailyBudget.toString()),
+                  financeData.dailyBudget > 0
+                    ? formatThousandsInput(String(financeData.dailyBudget))
+                    : "",
                 );
                 setTempMonthlyBudget(
-                  formatThousandsInput(financeData.monthlyBudget.toString()),
+                  financeData.monthlyBudget > 0
+                    ? formatThousandsInput(String(financeData.monthlyBudget))
+                    : "",
                 );
                 setTempYearlyBudget(
-                  formatThousandsInput(
-                    (financeData.yearlyBudget || 0).toString(),
-                  ),
+                  (financeData.yearlyBudget || 0) > 0
+                    ? formatThousandsInput(String(financeData.yearlyBudget))
+                    : "",
                 );
                 setIsEditingBudget(!isEditingBudget);
               }}
@@ -881,14 +868,6 @@ export const FinanceScreen: React.FC = () => {
         </View>
       </Modal>
 
-      {/* Non-blocking Toast Feedback (Web / iOS) */}
-      {toastMsg ? (
-        <View style={styles.toastContainer}>
-          <Ionicons name="checkmark-circle" size={16} color={Colors.white} />
-          <Text style={styles.toastText}>{toastMsg}</Text>
-        </View>
-      ) : null}
-
       {/* Bottom Navigation */}
       <BottomNavBar activeTab="finance" onSelectTab={handleTabSelect} />
     </View>
@@ -1198,30 +1177,6 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 12.5,
     color: "#DC2626",
-  },
-  toastContainer: {
-    position: "absolute",
-    bottom: 84,
-    left: Spacing.lg,
-    right: Spacing.lg,
-    backgroundColor: "#1F4D47",
-    borderRadius: BorderRadius.md,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.2,
-    shadowRadius: 6,
-    elevation: 6,
-  },
-  toastText: {
-    flex: 1,
-    color: Colors.white,
-    fontSize: 13,
-    fontWeight: "600",
   },
   successBackdrop: {
     flex: 1,

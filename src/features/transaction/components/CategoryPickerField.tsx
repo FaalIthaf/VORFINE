@@ -22,7 +22,7 @@ export const EXPENSE_CATEGORIES = [
 ];
 
 export const formatThousandsInput = (raw: string): string => {
-  const digits = raw.replace(/[^0-9]/g, "");
+  const digits = raw.replace(/[^0-9]/g, "").replace(/^0+/, "");
   if (!digits) return "";
   return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 };

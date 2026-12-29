@@ -1,9 +1,9 @@
+import { showSnackbar } from "@/components/AppSnackbar";
 import { BorderRadius, Colors, Spacing } from "@/constants/theme";
 import { ScheduleCategory, ScheduleItem } from "@/types";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
 import {
-    Alert,
     KeyboardAvoidingView,
     Modal,
     Platform,
@@ -49,6 +49,7 @@ export const AddScheduleModal: React.FC<AddScheduleModalProps> = ({
 }) => {
   const [scheduleName, setScheduleName] = useState("");
   const [activityDescription, setActivityDescription] = useState("");
+  const [formError, setFormError] = useState("");
   const [selectedCategory, setSelectedCategory] =
     useState<ScheduleCategory>("Rutinitas");
 
@@ -69,6 +70,7 @@ export const AddScheduleModal: React.FC<AddScheduleModalProps> = ({
 
   React.useEffect(() => {
     if (visible) {
+      setFormError("");
       setScheduleDateText(defaultFormattedDate);
       const now = new Date();
       const h = String(now.getHours()).padStart(2, "0");
@@ -86,6 +88,7 @@ export const AddScheduleModal: React.FC<AddScheduleModalProps> = ({
   const handleClose = () => {
     setScheduleName("");
     setActivityDescription("");
+    setFormError("");
     setSelectedCategory("Rutinitas");
     setTimePickerTarget(null);
     onClose();
@@ -94,9 +97,13 @@ export const AddScheduleModal: React.FC<AddScheduleModalProps> = ({
   const handleSave = () => {
     const finalTitle = scheduleName.trim() || activityDescription.trim();
     if (!finalTitle) {
-      Alert.alert("Perhatian", "Silakan masukkan nama atau jenis jadwal Anda.");
+      const msg = "Silakan masukkan nama atau jenis jadwal Anda.";
+      setFormError(msg);
+      showSnackbar({ message: msg, type: "warning" });
       return;
     }
+
+    setFormError("");
 
     const timeRange = `${startTimeText} - ${endTimeText}`;
 
@@ -115,6 +122,7 @@ export const AddScheduleModal: React.FC<AddScheduleModalProps> = ({
   };
 
   return (
+    <>
     <Modal
       visible={visible}
       animationType="slide"
@@ -152,7 +160,10 @@ export const AddScheduleModal: React.FC<AddScheduleModalProps> = ({
                     placeholder="Masukkan Nama / Jenis Jadwal"
                     placeholderTextColor="#98A2B3"
                     value={scheduleName}
-                    onChangeText={setScheduleName}
+                    onChangeText={(val) => {
+                      setScheduleName(val);
+                      if (formError) setFormError("");
+                    }}
                   />
                 </View>
 
@@ -291,6 +302,17 @@ export const AddScheduleModal: React.FC<AddScheduleModalProps> = ({
                   )}
                 </View>
 
+                {formError ? (
+                  <View style={styles.formErrorBanner}>
+                    <Ionicons
+                      name="alert-circle-outline"
+                      size={16}
+                      color="#DC2626"
+                    />
+                    <Text style={styles.formErrorText}>{formError}</Text>
+                  </View>
+                ) : null}
+
                 {/* Field 5: Action Button */}
                 <Pressable
                   style={({ pressed }) => [
@@ -308,40 +330,41 @@ export const AddScheduleModal: React.FC<AddScheduleModalProps> = ({
               </View>
             </TouchableWithoutFeedback>
           </KeyboardAvoidingView>
-
-          {/* Time Wheel Picker (Alarm Style Drum Picker) */}
-          <TimeWheelPicker
-            visible={timePickerTarget !== null}
-            title={
-              timePickerTarget === "start"
-                ? "Pilih Waktu Mulai"
-                : "Pilih Waktu Selesai"
-            }
-            initialTime={
-              timePickerTarget === "start"
-                ? startTimeText
-                : parseMinutes(endTimeText) < parseMinutes(startTimeText)
-                  ? startTimeText
-                  : endTimeText
-            }
-            minTime={timePickerTarget === "end" ? startTimeText : undefined}
-            onClose={() => setTimePickerTarget(null)}
-            onConfirm={(formattedTime) => {
-              if (timePickerTarget === "start") {
-                setStartTimeText(formattedTime);
-                const startMins = parseMinutes(formattedTime);
-                const endMins = parseMinutes(endTimeText);
-                if (endMins < startMins) {
-                  setEndTimeText(formattedTime);
-                }
-              } else {
-                setEndTimeText(formattedTime);
-              }
-            }}
-          />
         </View>
       </TouchableWithoutFeedback>
     </Modal>
+
+    {/* Time Wheel Picker (Sibling Modal agar tidak bentrok gestur touch di Android/iOS) */}
+    <TimeWheelPicker
+      visible={timePickerTarget !== null}
+      title={
+        timePickerTarget === "start"
+          ? "Pilih Waktu Mulai"
+          : "Pilih Waktu Selesai"
+      }
+      initialTime={
+        timePickerTarget === "start"
+          ? startTimeText
+          : parseMinutes(endTimeText) < parseMinutes(startTimeText)
+            ? startTimeText
+            : endTimeText
+      }
+      minTime={timePickerTarget === "end" ? startTimeText : undefined}
+      onClose={() => setTimePickerTarget(null)}
+      onConfirm={(formattedTime) => {
+        if (timePickerTarget === "start") {
+          setStartTimeText(formattedTime);
+          const startMins = parseMinutes(formattedTime);
+          const endMins = parseMinutes(endTimeText);
+          if (endMins < startMins) {
+            setEndTimeText(formattedTime);
+          }
+        } else {
+          setEndTimeText(formattedTime);
+        }
+      }}
+    />
+    </>
   );
 };
 
@@ -521,6 +544,24 @@ const styles = StyleSheet.create({
     color: Colors.white,
     fontSize: 13.5,
     fontWeight: "700",
+  },
+  formErrorBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#FEF2F2",
+    borderWidth: 1,
+    borderColor: "#FECACA",
+    borderRadius: BorderRadius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: Spacing.sm,
+  },
+  formErrorText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: "600",
+    color: "#DC2626",
   },
   pressedState: {
     opacity: 0.7,

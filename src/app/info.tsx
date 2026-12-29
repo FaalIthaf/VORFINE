@@ -1,11 +1,17 @@
-import { useRouter } from "expo-router";
+import { useApp } from "@/context/AppContext";
 import { InfoScreen } from "@/features/dashboard";
+import { useRouter } from "expo-router";
 
 export default function InfoRoute() {
   const router = useRouter();
+  const { currentProfile, hasUnreadNotification, unreadNotificationCount } =
+    useApp();
 
   return (
     <InfoScreen
+      currentProfileName={currentProfile.name}
+      hasUnreadNotification={hasUnreadNotification}
+      unreadCount={unreadNotificationCount}
       activeNavTab="menu"
       onSelectNavTab={(tab) => {
         if (tab === "home") {
@@ -17,13 +23,6 @@ export default function InfoRoute() {
         }
       }}
       onPressNotification={() => router.push("/notifications" as any)}
-      onClose={() => {
-        if (router.canGoBack()) {
-          router.back();
-        } else {
-          router.replace("/" as any);
-        }
-      }}
     />
   );
 }

@@ -1,4 +1,5 @@
 import { AppErrorBoundary } from "@/components/AppErrorBoundary";
+import { AppSnackbar } from "@/components/AppSnackbar";
 import { InAppNotificationBanner } from "@/components/InAppNotificationBanner";
 import { AppProvider } from "@/context/AppContext";
 import { AuthProvider, useAuth } from "@/features/auth";
@@ -197,6 +198,7 @@ export default function RootLayout() {
               </Stack>
               <InAppNotificationBanner />
             </AuthGuard>
+            <AppSnackbar />
           </AppProvider>
         </SafeAreaProvider>
       </AuthProvider>

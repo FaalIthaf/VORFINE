@@ -4,7 +4,7 @@ import { Profile } from "@/types";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import * as SecureStore from "expo-secure-store";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Modal,
@@ -14,8 +14,10 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 interface ProfileModalProps {
   visible: boolean;
@@ -47,20 +49,54 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   onDeleteProfile,
 }) => {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
   const { user, logout } = useAuth();
+
   const [isAdding, setIsAdding] = useState(false);
   const [newProfileName, setNewProfileName] = useState("");
   const [addError, setAddError] = useState("");
   const [confirmDeleteProfile, setConfirmDeleteProfile] =
     useState<Profile | null>(null);
+  const [inlineNotice, setInlineNotice] = useState<{
+    message: string;
+    type: "success" | "error";
+  } | null>(null);
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showNotice = (
+    message: string,
+    type: "success" | "error" = "success",
+  ) => {
+    if (noticeTimerRef.current) {
+      clearTimeout(noticeTimerRef.current);
+    }
+    setInlineNotice({ message, type });
+    noticeTimerRef.current = setTimeout(() => {
+      setInlineNotice(null);
+    }, 2500);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) {
+        clearTimeout(noticeTimerRef.current);
+      }
+    };
+  }, []);
 
   // Reset state setiap kali modal ditutup
   useEffect(() => {
     if (!visible) {
+      if (noticeTimerRef.current) {
+        clearTimeout(noticeTimerRef.current);
+        noticeTimerRef.current = null;
+      }
       setIsAdding(false);
       setNewProfileName("");
       setAddError("");
       setConfirmDeleteProfile(null);
+      setInlineNotice(null);
     }
   }, [visible]);
 
@@ -74,6 +110,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     setNewProfileName("");
     setAddError("");
     setIsAdding(false);
+    showNotice(`Profil "${trimmed}" berhasil dibuat!`, "success");
   };
 
   const handleSelectProfile = (id: string) => {
@@ -91,8 +128,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const handleConfirmDelete = () => {
     if (!confirmDeleteProfile || !onDeleteProfile) return;
     const targetId = confirmDeleteProfile.id;
+    const targetName = confirmDeleteProfile.name;
     setConfirmDeleteProfile(null);
     onDeleteProfile(targetId);
+    showNotice(`Profil "${targetName}" telah dihapus.`, "success");
   };
 
   const handleLogout = async () => {
@@ -112,11 +151,17 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   const accountEmail = user?.email || "";
   const canDelete = Boolean(onDeleteProfile) && profiles.length > 1;
 
+  const isCompactMobile = width < 600;
+  const sheetHeight = isCompactMobile
+    ? Math.round(height * 0.86)
+    : Math.min(Math.round(height * 0.82), 680);
+
   return (
     <Modal
       visible={visible}
       animationType="slide"
       transparent
+      statusBarTranslucent
       onRequestClose={onClose}
     >
       <View style={styles.backdrop}>
@@ -127,23 +172,26 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           accessibilityLabel="Tutup menu akun dan profil"
         />
 
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-          style={styles.keyboardView}
-          pointerEvents="box-none"
+        <View
+          style={[
+            styles.sheet,
+            {
+              height: sheetHeight,
+              maxWidth: isCompactMobile ? undefined : 500,
+            },
+          ]}
         >
-          <View style={styles.sheet}>
-            {/* Drag Handle */}
+          {/* Pinned Header */}
+          <View style={styles.headerContainer}>
             <View style={styles.dragHandleWrap}>
               <View style={styles.dragHandle} />
             </View>
 
-            {/* Header */}
             <View style={styles.headerRow}>
               <View style={styles.headerTextCol}>
                 <Text style={styles.sheetTitle}>Akun & Profil</Text>
                 <Text style={styles.sheetSubtitle}>
-                  Kelola profil keuanganmu dengan mudah
+                  Kelola akun dan profil keuanganmu
                 </Text>
               </View>
               <Pressable
@@ -156,270 +204,331 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                 accessibilityRole="button"
                 accessibilityLabel="Tutup"
               >
-                <Ionicons name="close" size={20} color="#475569" />
+                <Ionicons name="close" size={22} color="#334155" />
               </Pressable>
             </View>
+          </View>
 
-            {/* Kartu Akun Aktif */}
-            <View style={styles.accountCard}>
-              <View style={styles.accountAvatar}>
-                <Text style={styles.accountAvatarText}>
-                  {getInitials(accountName)}
-                </Text>
-              </View>
-              <View style={styles.accountInfoCol}>
-                <Text style={styles.accountName} numberOfLines={1}>
-                  {accountName}
-                </Text>
-                {accountEmail ? (
-                  <Text style={styles.accountEmail} numberOfLines={1}>
-                    {accountEmail}
+          {/* Scrollable Body with proper KeyboardAvoidingView */}
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+            style={styles.bodyKeyboardView}
+          >
+            <ScrollView
+              style={styles.bodyScroll}
+              contentContainerStyle={styles.bodyScrollContent}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
+              {/* Inline Status Banner (terlihat langsung di atas Modal native) */}
+              {inlineNotice ? (
+                <View
+                  style={[
+                    styles.inlineNoticeBanner,
+                    inlineNotice.type === "error"
+                      ? styles.inlineNoticeError
+                      : styles.inlineNoticeSuccess,
+                  ]}
+                >
+                  <Ionicons
+                    name={
+                      inlineNotice.type === "error"
+                        ? "alert-circle"
+                        : "checkmark-circle"
+                    }
+                    size={19}
+                    color={
+                      inlineNotice.type === "error" ? "#DC2626" : "#16A34A"
+                    }
+                  />
+                  <Text
+                    style={[
+                      styles.inlineNoticeText,
+                      inlineNotice.type === "error"
+                        ? styles.inlineNoticeTextError
+                        : styles.inlineNoticeTextSuccess,
+                    ]}
+                  >
+                    {inlineNotice.message}
                   </Text>
-                ) : null}
-              </View>
-              <View style={styles.accountStatusBadge}>
-                <View style={styles.accountStatusDot} />
-                <Text style={styles.accountStatusText}>Aktif</Text>
-              </View>
-            </View>
+                </View>
+              ) : null}
 
-            {/* Header Seksi Profil + Tombol Tambah */}
-            <View style={styles.sectionHeaderRow}>
-              <Text style={styles.sectionTitle}>
-                Profil Keuangan ({profiles.length})
-              </Text>
-              {!isAdding && (
+              {/* Account Summary Card */}
+              <View style={styles.accountCard}>
+                <View style={styles.accountAvatar}>
+                  <Text style={styles.accountAvatarText}>
+                    {getInitials(accountName)}
+                  </Text>
+                </View>
+                <View style={styles.accountInfoCol}>
+                  <Text style={styles.accountName} numberOfLines={1}>
+                    {accountName}
+                  </Text>
+                  {accountEmail ? (
+                    <Text style={styles.accountEmail} numberOfLines={1}>
+                      {accountEmail}
+                    </Text>
+                  ) : null}
+                </View>
+                <View style={styles.accountStatusBadge}>
+                  <View style={styles.accountStatusDot} />
+                  <Text style={styles.accountStatusText}>Aktif</Text>
+                </View>
+              </View>
+
+              {/* Section Title */}
+              <View style={styles.sectionHeaderRow}>
+                <Text style={styles.sectionTitle}>
+                  Profil Keuangan ({profiles.length})
+                </Text>
+                <Text style={styles.sectionHint}>
+                  Ketuk kartu untuk beralih
+                </Text>
+              </View>
+
+              {/* Full-Width "+ Buat Profil Baru" Button */}
+              {!isAdding ? (
                 <Pressable
                   style={({ pressed }) => [
-                    styles.addPillBtn,
-                    pressed && styles.pressed,
+                    styles.createProfileBtn,
+                    pressed && styles.createProfileBtnPressed,
                   ]}
                   onPress={() => {
                     setConfirmDeleteProfile(null);
                     setIsAdding(true);
                   }}
                   accessibilityRole="button"
-                  accessibilityLabel="Tambah profil baru"
+                  accessibilityLabel="Buat profil keuangan baru"
                 >
-                  <Ionicons name="add" size={16} color={Colors.white} />
-                  <Text style={styles.addPillText}>Tambah</Text>
-                </Pressable>
-              )}
-            </View>
-
-            {/* Form Tambah Profil Inline */}
-            {isAdding && (
-              <View style={styles.addFormCard}>
-                <Text style={styles.addFormLabel}>Nama Profil Baru</Text>
-                <TextInput
-                  style={[
-                    styles.addInput,
-                    addError ? styles.addInputError : null,
-                  ]}
-                  placeholder="Contoh: Tabungan, Usaha, Keluarga..."
-                  placeholderTextColor="#94A3B8"
-                  value={newProfileName}
-                  onChangeText={(val) => {
-                    setNewProfileName(val);
-                    if (addError) setAddError("");
-                  }}
-                  autoFocus
-                  returnKeyType="done"
-                  onSubmitEditing={handleCreate}
-                />
-                {addError ? (
-                  <Text style={styles.addErrorText}>{addError}</Text>
-                ) : null}
-                <View style={styles.addFormActions}>
-                  <Pressable
-                    style={({ pressed }) => [
-                      styles.formBtn,
-                      styles.cancelFormBtn,
-                      pressed && styles.pressed,
-                    ]}
-                    onPress={() => {
-                      setIsAdding(false);
-                      setNewProfileName("");
-                      setAddError("");
-                    }}
-                  >
-                    <Text style={styles.cancelFormBtnText}>Batal</Text>
-                  </Pressable>
-                  <Pressable
-                    style={({ pressed }) => [
-                      styles.formBtn,
-                      styles.saveFormBtn,
-                      pressed && styles.pressed,
-                    ]}
-                    onPress={handleCreate}
-                  >
-                    <Ionicons
-                      name="checkmark"
-                      size={16}
-                      color={Colors.white}
-                    />
-                    <Text style={styles.saveFormBtnText}>Simpan</Text>
-                  </Pressable>
-                </View>
-              </View>
-            )}
-
-            {/* Banner Konfirmasi Hapus Inline (Berfungsi di Web, Android & iOS) */}
-            {confirmDeleteProfile && (
-              <View style={styles.confirmDeleteCard}>
-                <View style={styles.confirmDeleteHeader}>
-                  <Ionicons name="warning-outline" size={18} color="#DC2626" />
-                  <Text style={styles.confirmDeleteTitle}>
-                    Hapus profil "{confirmDeleteProfile.name}"?
-                  </Text>
-                </View>
-                <Text style={styles.confirmDeleteDesc}>
-                  Semua transaksi, anggaran, dan jadwal di profil ini akan ikut
-                  terhapus permanen.
-                </Text>
-                <View style={styles.confirmDeleteActions}>
-                  <Pressable
-                    style={({ pressed }) => [
-                      styles.formBtn,
-                      styles.cancelDeleteBtn,
-                      pressed && styles.pressed,
-                    ]}
-                    onPress={() => setConfirmDeleteProfile(null)}
-                  >
-                    <Text style={styles.cancelDeleteBtnText}>Batal</Text>
-                  </Pressable>
-                  <Pressable
-                    style={({ pressed }) => [
-                      styles.formBtn,
-                      styles.confirmDeleteBtn,
-                      pressed && styles.pressed,
-                    ]}
-                    onPress={handleConfirmDelete}
-                  >
-                    <Ionicons
-                      name="trash-outline"
-                      size={15}
-                      color={Colors.white}
-                    />
-                    <Text style={styles.confirmDeleteBtnText}>Ya, Hapus</Text>
-                  </Pressable>
-                </View>
-              </View>
-            )}
-
-            {/* Daftar Kartu Profil */}
-            <ScrollView
-              style={styles.profileList}
-              contentContainerStyle={styles.profileListContent}
-              bounces={false}
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-            >
-              {profiles.length === 0 ? (
-                <View style={styles.emptyBox}>
                   <Ionicons
-                    name="folder-open-outline"
-                    size={32}
-                    color="#94A3B8"
+                    name="add-circle"
+                    size={20}
+                    color={Colors.primary}
                   />
-                  <Text style={styles.emptyTitle}>Belum Ada Profil</Text>
-                  <Text style={styles.emptySub}>
-                    Ketuk tombol Tambah di atas untuk membuat profil keuangan
-                    pertamamu.
+                  <Text style={styles.createProfileBtnText}>
+                    Buat Profil Baru
                   </Text>
-                </View>
+                </Pressable>
               ) : (
-                profiles.map((profile) => {
-                  const isSelected = profile.id === selectedProfileId;
-                  return (
-                    <View
-                      key={profile.id}
-                      style={[
-                        styles.profileCard,
-                        isSelected && styles.profileCardSelected,
+                <View style={styles.addFormCard}>
+                  <Text style={styles.addFormLabel}>Nama Profil Baru</Text>
+                  <TextInput
+                    style={[
+                      styles.addInput,
+                      addError ? styles.addInputError : null,
+                    ]}
+                    placeholder="Contoh: Tabungan, Usaha, Keluarga..."
+                    placeholderTextColor="#94A3B8"
+                    value={newProfileName}
+                    onChangeText={(val) => {
+                      setNewProfileName(val);
+                      if (addError) setAddError("");
+                    }}
+                    autoFocus
+                    returnKeyType="done"
+                    onSubmitEditing={handleCreate}
+                  />
+                  {addError ? (
+                    <Text style={styles.addErrorText}>{addError}</Text>
+                  ) : null}
+                  <View style={styles.addFormActions}>
+                    <Pressable
+                      style={({ pressed }) => [
+                        styles.formBtn,
+                        styles.cancelFormBtn,
+                        pressed && styles.pressed,
                       ]}
+                      onPress={() => {
+                        setIsAdding(false);
+                        setNewProfileName("");
+                        setAddError("");
+                      }}
                     >
-                      <Pressable
-                        style={({ pressed }) => [
-                          styles.profileCardMain,
-                          pressed && styles.pressed,
-                        ]}
-                        onPress={() => handleSelectProfile(profile.id)}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: isSelected }}
-                        accessibilityLabel={`Pilih profil ${profile.name}`}
-                      >
-                        <View
-                          style={[
-                            styles.profileAvatar,
-                            isSelected && styles.profileAvatarSelected,
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.profileAvatarText,
-                              isSelected && styles.profileAvatarTextSelected,
-                            ]}
-                          >
-                            {getInitials(profile.name)}
-                          </Text>
-                        </View>
-
-                        <View style={styles.profileTextCol}>
-                          <Text
-                            style={[
-                              styles.profileName,
-                              isSelected && styles.profileNameSelected,
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {profile.name}
-                          </Text>
-                          <Text
-                            style={[
-                              styles.profileMeta,
-                              isSelected && styles.profileMetaSelected,
-                            ]}
-                          >
-                            {isSelected ? "Sedang aktif" : "Ketuk untuk beralih"}
-                          </Text>
-                        </View>
-
-                        {isSelected && (
-                          <Ionicons
-                            name="checkmark-circle"
-                            size={22}
-                            color="#16A34A"
-                          />
-                        )}
-                      </Pressable>
-
-                      {canDelete && (
-                        <Pressable
-                          hitSlop={6}
-                          style={({ pressed }) => [
-                            styles.deleteIconBtn,
-                            pressed && styles.deleteIconBtnPressed,
-                          ]}
-                          onPress={() => handleRequestDelete(profile)}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Hapus profil ${profile.name}`}
-                        >
-                          <Ionicons
-                            name="trash-outline"
-                            size={18}
-                            color="#DC2626"
-                          />
-                        </Pressable>
-                      )}
-                    </View>
-                  );
-                })
+                      <Text style={styles.cancelFormBtnText}>Batal</Text>
+                    </Pressable>
+                    <Pressable
+                      style={({ pressed }) => [
+                        styles.formBtn,
+                        styles.saveFormBtn,
+                        pressed && styles.pressed,
+                      ]}
+                      onPress={handleCreate}
+                    >
+                      <Ionicons
+                        name="checkmark"
+                        size={18}
+                        color={Colors.white}
+                      />
+                      <Text style={styles.saveFormBtnText}>Simpan</Text>
+                    </Pressable>
+                  </View>
+                </View>
               )}
-            </ScrollView>
 
-            {/* Footer Action: Keluar (Logout) */}
-            <View style={styles.footerDivider} />
+              {/* Inline Delete Confirmation Card */}
+              {confirmDeleteProfile ? (
+                <View style={styles.confirmDeleteCard}>
+                  <View style={styles.confirmDeleteHeader}>
+                    <Ionicons
+                      name="warning-outline"
+                      size={20}
+                      color="#DC2626"
+                    />
+                    <Text style={styles.confirmDeleteTitle}>
+                      Hapus profil "{confirmDeleteProfile.name}"?
+                    </Text>
+                  </View>
+                  <Text style={styles.confirmDeleteDesc}>
+                    Semua transaksi, anggaran, dan jadwal di profil ini akan
+                    ikut terhapus permanen.
+                  </Text>
+                  <View style={styles.confirmDeleteActions}>
+                    <Pressable
+                      style={({ pressed }) => [
+                        styles.formBtn,
+                        styles.cancelDeleteBtn,
+                        pressed && styles.pressed,
+                      ]}
+                      onPress={() => setConfirmDeleteProfile(null)}
+                    >
+                      <Text style={styles.cancelDeleteBtnText}>Batal</Text>
+                    </Pressable>
+                    <Pressable
+                      style={({ pressed }) => [
+                        styles.formBtn,
+                        styles.confirmDeleteBtn,
+                        pressed && styles.pressed,
+                      ]}
+                      onPress={handleConfirmDelete}
+                    >
+                      <Ionicons
+                        name="trash-outline"
+                        size={17}
+                        color={Colors.white}
+                      />
+                      <Text style={styles.confirmDeleteBtnText}>Ya, Hapus</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : null}
+
+              {/* Profile Cards */}
+              <View style={styles.profileCardsWrap}>
+                {profiles.length === 0 ? (
+                  <View style={styles.emptyBox}>
+                    <Ionicons
+                      name="folder-open-outline"
+                      size={36}
+                      color="#94A3B8"
+                    />
+                    <Text style={styles.emptyTitle}>Belum Ada Profil</Text>
+                    <Text style={styles.emptySub}>
+                      Ketuk tombol "Buat Profil Baru" di atas untuk membuat
+                      profil keuangan pertamamu.
+                    </Text>
+                  </View>
+                ) : (
+                  profiles.map((profile) => {
+                    const isSelected = profile.id === selectedProfileId;
+                    return (
+                      <View
+                        key={profile.id}
+                        style={[
+                          styles.profileCard,
+                          isSelected && styles.profileCardSelected,
+                        ]}
+                      >
+                        <Pressable
+                          style={({ pressed }) => [
+                            styles.profileCardMain,
+                            pressed && styles.pressed,
+                          ]}
+                          onPress={() => handleSelectProfile(profile.id)}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: isSelected }}
+                          accessibilityLabel={`Pilih profil ${profile.name}`}
+                        >
+                          <View
+                            style={[
+                              styles.profileAvatar,
+                              isSelected && styles.profileAvatarSelected,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.profileAvatarText,
+                                isSelected && styles.profileAvatarTextSelected,
+                              ]}
+                            >
+                              {getInitials(profile.name)}
+                            </Text>
+                          </View>
+
+                          <View style={styles.profileTextCol}>
+                            <Text
+                              style={[
+                                styles.profileName,
+                                isSelected && styles.profileNameSelected,
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {profile.name}
+                            </Text>
+                            <Text
+                              style={[
+                                styles.profileMeta,
+                                isSelected && styles.profileMetaSelected,
+                              ]}
+                            >
+                              {isSelected
+                                ? "Sedang aktif"
+                                : "Ketuk untuk beralih"}
+                            </Text>
+                          </View>
+
+                          {isSelected ? (
+                            <Ionicons
+                              name="checkmark-circle"
+                              size={24}
+                              color="#16A34A"
+                            />
+                          ) : null}
+                        </Pressable>
+
+                        {canDelete ? (
+                          <Pressable
+                            hitSlop={6}
+                            style={({ pressed }) => [
+                              styles.deleteIconBtn,
+                              pressed && styles.deleteIconBtnPressed,
+                            ]}
+                            onPress={() => handleRequestDelete(profile)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Hapus profil ${profile.name}`}
+                          >
+                            <Ionicons
+                              name="trash-outline"
+                              size={20}
+                              color="#DC2626"
+                            />
+                          </Pressable>
+                        ) : null}
+                      </View>
+                    );
+                  })
+                )}
+              </View>
+            </ScrollView>
+          </KeyboardAvoidingView>
+
+          {/* Pinned Footer above Android/iOS Safe Area */}
+          <View
+            style={[
+              styles.footerContainer,
+              { paddingBottom: Math.max(insets.bottom, 16) + 8 },
+            ]}
+          >
             <Pressable
               style={({ pressed }) => [
                 styles.logoutBtn,
@@ -429,11 +538,11 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
               accessibilityRole="button"
               accessibilityLabel="Keluar atau logout dari akun"
             >
-              <Ionicons name="log-out-outline" size={18} color="#DC2626" />
+              <Ionicons name="log-out-outline" size={20} color="#DC2626" />
               <Text style={styles.logoutBtnText}>Keluar (Logout)</Text>
             </Pressable>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </View>
     </Modal>
   );
@@ -442,66 +551,106 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: "rgba(15, 23, 42, 0.5)",
+    backgroundColor: "rgba(15, 23, 42, 0.55)",
     justifyContent: "flex-end",
-  },
-  keyboardView: {
-    width: "100%",
   },
   sheet: {
     width: "100%",
-    maxWidth: 460,
     alignSelf: "center",
     backgroundColor: Colors.white,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    paddingHorizontal: Spacing.lg,
-    paddingTop: 10,
-    paddingBottom: Platform.OS === "ios" ? 34 : Spacing.lg,
-    maxHeight: "85%",
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    overflow: "hidden",
     shadowColor: "#000",
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.14,
-    shadowRadius: 12,
-    elevation: 18,
+    shadowOffset: { width: 0, height: -6 },
+    shadowOpacity: 0.16,
+    shadowRadius: 16,
+    elevation: 22,
+  },
+  headerContainer: {
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F1F5F9",
+    backgroundColor: Colors.white,
   },
   dragHandleWrap: {
     alignItems: "center",
     marginBottom: 12,
   },
   dragHandle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
+    width: 44,
+    height: 4.5,
+    borderRadius: 3,
     backgroundColor: "#CBD5E1",
   },
   headerRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: Spacing.md,
   },
   headerTextCol: {
     flex: 1,
     paddingRight: 12,
   },
   sheetTitle: {
-    fontSize: 19,
+    fontSize: 22,
     fontWeight: "700",
     color: "#0F172A",
   },
   sheetSubtitle: {
-    fontSize: 12.5,
+    fontSize: 13.5,
     color: "#64748B",
     marginTop: 2,
   },
   closeBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     backgroundColor: "#F1F5F9",
     alignItems: "center",
     justifyContent: "center",
+  },
+  bodyKeyboardView: {
+    flex: 1,
+  },
+  bodyScroll: {
+    flex: 1,
+  },
+  bodyScrollContent: {
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 24,
+    gap: 16,
+  },
+  inlineNoticeBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  inlineNoticeSuccess: {
+    backgroundColor: "#F0FDF4",
+    borderColor: "#86EFAC",
+  },
+  inlineNoticeError: {
+    backgroundColor: "#FEF2F2",
+    borderColor: "#FECACA",
+  },
+  inlineNoticeText: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: "600",
+  },
+  inlineNoticeTextSuccess: {
+    color: "#15803D",
+  },
+  inlineNoticeTextError: {
+    color: "#B91C1C",
   },
   accountCard: {
     flexDirection: "row",
@@ -509,34 +658,33 @@ const styles = StyleSheet.create({
     backgroundColor: "#F8FAFC",
     borderWidth: 1,
     borderColor: "#E2E8F0",
-    borderRadius: BorderRadius.lg,
-    padding: 12,
-    marginBottom: Spacing.md,
-    gap: 12,
+    borderRadius: 16,
+    padding: 14,
+    gap: 14,
   },
   accountAvatar: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 50,
+    height: 50,
+    borderRadius: 25,
     backgroundColor: Colors.primary,
     alignItems: "center",
     justifyContent: "center",
   },
   accountAvatarText: {
     color: Colors.white,
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "700",
   },
   accountInfoCol: {
     flex: 1,
   },
   accountName: {
-    fontSize: 14.5,
+    fontSize: 16,
     fontWeight: "700",
     color: "#0F172A",
   },
   accountEmail: {
-    fontSize: 12,
+    fontSize: 13.5,
     color: "#64748B",
     marginTop: 2,
   },
@@ -545,18 +693,18 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 5,
     backgroundColor: "#DCFCE7",
-    paddingHorizontal: 9,
-    paddingVertical: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     borderRadius: BorderRadius.round,
   },
   accountStatusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
     backgroundColor: "#16A34A",
   },
   accountStatusText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: "700",
     color: "#15803D",
   },
@@ -564,72 +712,85 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 10,
+    marginTop: 2,
   },
   sectionTitle: {
-    fontSize: 13.5,
+    fontSize: 15,
     fontWeight: "700",
-    color: "#334155",
+    color: "#0F172A",
   },
-  addPillBtn: {
+  sectionHint: {
+    fontSize: 12.5,
+    color: "#64748B",
+  },
+  createProfileBtn: {
+    minHeight: 50,
+    borderRadius: 14,
+    backgroundColor: "#F0FDF9",
+    borderWidth: 1.5,
+    borderColor: "#5EEAD4",
+    borderStyle: "dashed",
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    backgroundColor: Colors.primary,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: BorderRadius.round,
+    justifyContent: "center",
+    gap: 8,
+    paddingHorizontal: 16,
   },
-  addPillText: {
-    fontSize: 12,
+  createProfileBtnPressed: {
+    backgroundColor: "#CCFBF1",
+  },
+  createProfileBtnText: {
+    fontSize: 14.5,
     fontWeight: "700",
-    color: Colors.white,
+    color: Colors.primary,
   },
   addFormCard: {
     backgroundColor: "#F0FDF9",
     borderWidth: 1,
     borderColor: "#99F6E4",
-    borderRadius: BorderRadius.lg,
-    padding: 12,
-    marginBottom: 10,
+    borderRadius: 16,
+    padding: 14,
   },
   addFormLabel: {
-    fontSize: 12,
+    fontSize: 13.5,
     fontWeight: "600",
     color: "#1F4D47",
-    marginBottom: 6,
+    marginBottom: 8,
   },
   addInput: {
+    minHeight: 48,
     backgroundColor: Colors.white,
     borderWidth: 1,
     borderColor: "#CBD5E1",
-    borderRadius: BorderRadius.md,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    fontSize: 15,
     color: "#0F172A",
   },
   addInputError: {
     borderColor: "#DC2626",
   },
   addErrorText: {
-    fontSize: 11.5,
+    fontSize: 12.5,
     color: "#DC2626",
-    marginTop: 4,
+    marginTop: 6,
+    fontWeight: "500",
   },
   addFormActions: {
     flexDirection: "row",
-    gap: 8,
-    marginTop: 10,
+    gap: 10,
+    marginTop: 12,
   },
   formBtn: {
     flex: 1,
+    minHeight: 46,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 5,
-    paddingVertical: 9,
-    borderRadius: BorderRadius.md,
+    gap: 6,
+    borderRadius: 12,
+    paddingHorizontal: 14,
   },
   cancelFormBtn: {
     backgroundColor: Colors.white,
@@ -637,7 +798,7 @@ const styles = StyleSheet.create({
     borderColor: "#CBD5E1",
   },
   cancelFormBtnText: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: "600",
     color: "#475569",
   },
@@ -645,7 +806,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primary,
   },
   saveFormBtnText: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: "700",
     color: Colors.white,
   },
@@ -653,31 +814,30 @@ const styles = StyleSheet.create({
     backgroundColor: "#FEF2F2",
     borderWidth: 1,
     borderColor: "#FECACA",
-    borderRadius: BorderRadius.lg,
-    padding: 12,
-    marginBottom: 10,
+    borderRadius: 16,
+    padding: 14,
   },
   confirmDeleteHeader: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    marginBottom: 4,
+    gap: 8,
+    marginBottom: 6,
   },
   confirmDeleteTitle: {
     flex: 1,
-    fontSize: 13.5,
+    fontSize: 15,
     fontWeight: "700",
     color: "#991B1B",
   },
   confirmDeleteDesc: {
-    fontSize: 12,
+    fontSize: 13.5,
     color: "#B91C1C",
-    lineHeight: 17,
-    marginBottom: 10,
+    lineHeight: 19,
+    marginBottom: 12,
   },
   confirmDeleteActions: {
     flexDirection: "row",
-    gap: 8,
+    gap: 10,
   },
   cancelDeleteBtn: {
     backgroundColor: Colors.white,
@@ -685,7 +845,7 @@ const styles = StyleSheet.create({
     borderColor: "#FCA5A5",
   },
   cancelDeleteBtnText: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: "600",
     color: "#7F1D1D",
   },
@@ -693,48 +853,45 @@ const styles = StyleSheet.create({
     backgroundColor: "#DC2626",
   },
   confirmDeleteBtnText: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: "700",
     color: Colors.white,
   },
-  profileList: {
-    maxHeight: 280,
-  },
-  profileListContent: {
-    gap: 8,
-    paddingBottom: 6,
+  profileCardsWrap: {
+    gap: 12,
   },
   emptyBox: {
     alignItems: "center",
     paddingVertical: Spacing.xl,
     paddingHorizontal: Spacing.md,
     backgroundColor: "#F8FAFC",
-    borderRadius: BorderRadius.lg,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: "#E2E8F0",
     borderStyle: "dashed",
   },
   emptyTitle: {
-    fontSize: 14.5,
+    fontSize: 15.5,
     fontWeight: "700",
     color: "#334155",
     marginTop: 8,
   },
   emptySub: {
-    fontSize: 12.5,
+    fontSize: 13.5,
     color: "#64748B",
     textAlign: "center",
     marginTop: 4,
-    lineHeight: 18,
+    lineHeight: 19,
   },
   profileCard: {
+    minHeight: 72,
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: Colors.white,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: "#E2E8F0",
-    borderRadius: BorderRadius.lg,
-    paddingRight: 8,
+    borderRadius: 16,
+    paddingRight: 10,
     overflow: "hidden",
   },
   profileCardSelected: {
@@ -743,17 +900,18 @@ const styles = StyleSheet.create({
   },
   profileCardMain: {
     flex: 1,
+    minHeight: 72,
     flexDirection: "row",
     alignItems: "center",
-    paddingVertical: 11,
-    paddingLeft: 12,
-    paddingRight: 8,
-    gap: 11,
+    paddingVertical: 12,
+    paddingLeft: 14,
+    paddingRight: 10,
+    gap: 14,
   },
   profileAvatar: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     backgroundColor: "#E2E8F0",
     alignItems: "center",
     justifyContent: "center",
@@ -762,7 +920,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#16A34A",
   },
   profileAvatarText: {
-    fontSize: 13.5,
+    fontSize: 15,
     fontWeight: "700",
     color: "#334155",
   },
@@ -773,7 +931,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   profileName: {
-    fontSize: 14.5,
+    fontSize: 16,
     fontWeight: "600",
     color: "#0F172A",
   },
@@ -782,33 +940,36 @@ const styles = StyleSheet.create({
     color: "#14532D",
   },
   profileMeta: {
-    fontSize: 11.5,
+    fontSize: 13,
     color: "#64748B",
-    marginTop: 1,
+    marginTop: 2,
   },
   profileMetaSelected: {
     color: "#16A34A",
     fontWeight: "600",
   },
   deleteIconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: "#FEF2F2",
     alignItems: "center",
     justifyContent: "center",
+    marginLeft: 4,
   },
   deleteIconBtnPressed: {
     backgroundColor: "#FEE2E2",
     opacity: 0.85,
   },
-  footerDivider: {
-    height: 1,
-    backgroundColor: "#E2E8F0",
-    marginTop: Spacing.sm,
-    marginBottom: Spacing.sm,
+  footerContainer: {
+    borderTopWidth: 1,
+    borderTopColor: "#E2E8F0",
+    paddingHorizontal: 20,
+    paddingTop: 14,
+    backgroundColor: Colors.white,
   },
   logoutBtn: {
+    minHeight: 52,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -816,14 +977,14 @@ const styles = StyleSheet.create({
     backgroundColor: "#FEF2F2",
     borderWidth: 1,
     borderColor: "#FECACA",
-    borderRadius: BorderRadius.lg,
+    borderRadius: 14,
     paddingVertical: 12,
   },
   logoutBtnPressed: {
     backgroundColor: "#FEE2E2",
   },
   logoutBtnText: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: "700",
     color: "#DC2626",
   },

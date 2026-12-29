@@ -1,3 +1,4 @@
+import { showSnackbar } from "@/components/AppSnackbar";
 import { BrandLogo } from "@/components/BrandLogo";
 import { Button, Checkbox, Input } from "@/components/ui";
 import { BorderRadius, Colors, Spacing } from "@/constants/theme";
@@ -5,7 +6,6 @@ import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import {
-  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -200,12 +200,12 @@ export const SignInScreen: React.FC = () => {
           onClose={() => setIsForgotPasswordVisible(false)}
           onSuccess={(email) => {
             setEmailOrUsername(email);
-            if (Platform.OS !== "web") {
-              Alert.alert(
-                "Tautan Reset Terkirim",
-                "Silakan periksa kotak masuk atau folder spam email Anda untuk mengatur ulang kata sandi.",
-              );
-            }
+            showSnackbar({
+              message:
+                "Tautan reset kata sandi telah dikirim ke email Anda. Periksa kotak masuk atau folder spam.",
+              type: "success",
+              duration: 4000,
+            });
           }}
         />
       )}
