@@ -1,4 +1,5 @@
 import { BorderRadius, Colors, Spacing } from "@/constants/theme";
+import { useAuth } from "@/features/auth";
 import {
   InAppBannerPayload,
   resolveNotificationNavigationTarget,
@@ -18,6 +19,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export const InAppNotificationBanner: React.FC = () => {
+  const { user } = useAuth();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [banner, setBanner] = useState<InAppBannerPayload | null>(null);
@@ -39,7 +41,18 @@ export const InAppNotificationBanner: React.FC = () => {
   }, [translateY]);
 
   useEffect(() => {
+    if (!user) {
+      if (hideTimerRef.current) {
+        clearTimeout(hideTimerRef.current);
+        hideTimerRef.current = null;
+      }
+      setBanner(null);
+    }
+  }, [user]);
+
+  useEffect(() => {
     const unsubscribe = subscribeInAppBanner((payload) => {
+      if (!user) return;
       if (hideTimerRef.current) {
         clearTimeout(hideTimerRef.current);
       }
@@ -63,7 +76,7 @@ export const InAppNotificationBanner: React.FC = () => {
         clearTimeout(hideTimerRef.current);
       }
     };
-  }, [dismissBanner, translateY]);
+  }, [user, dismissBanner, translateY]);
 
   if (!banner) return null;
 

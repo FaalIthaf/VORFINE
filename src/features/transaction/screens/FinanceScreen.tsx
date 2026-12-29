@@ -2,6 +2,10 @@ import { BottomNavBar } from "@/components/BottomNavBar";
 import { BrandLogo } from "@/components/BrandLogo";
 import { BorderRadius, Colors, Spacing } from "@/constants/theme";
 import { useApp } from "@/context/AppContext";
+import {
+  BudgetAlertTier,
+  getBudgetTier,
+} from "@/services/notificationHelpers";
 import { TabType } from "@/types";
 import { MONTH_SHORT_ID } from "@/utils/dateUtils";
 import { Ionicons } from "@expo/vector-icons";
@@ -9,6 +13,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
 import {
   Alert,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -37,6 +42,7 @@ export const FinanceScreen: React.FC = () => {
     notifTrigger?: string;
   }>();
   const {
+    currentTime,
     financeData,
     updateFinanceData,
     addTransaction,
@@ -131,10 +137,17 @@ export const FinanceScreen: React.FC = () => {
   const [transTitle, setTransTitle] = useState("");
   const [transAmount, setTransAmount] = useState("");
   const [transReceiptUri, setTransReceiptUri] = useState<string | null>(null);
-  const [transDate, setTransDate] = useState<string>(() => {
-    const now = new Date();
-    return `${now.getDate()} ${MONTH_SHORT_ID[now.getMonth()]} ${now.getFullYear()}`;
-  });
+  const todayDateStr = `${currentTime.getDate()} ${MONTH_SHORT_ID[currentTime.getMonth()]} ${currentTime.getFullYear()}`;
+  const prevTodayDateStrRef = useRef<string>(todayDateStr);
+  const [transDate, setTransDate] = useState<string>(todayDateStr);
+
+  useEffect(() => {
+    if (prevTodayDateStrRef.current !== todayDateStr) {
+      const prevToday = prevTodayDateStrRef.current;
+      prevTodayDateStrRef.current = todayDateStr;
+      setTransDate((curr) => (curr === prevToday ? todayDateStr : curr));
+    }
+  }, [todayDateStr]);
 
   useEffect(() => {
     if (capturedReceiptUri) {
@@ -145,6 +158,24 @@ export const FinanceScreen: React.FC = () => {
 
   // 6. Budget Edit State (Daily, Monthly, and Annual)
   const [isEditingBudget, setIsEditingBudget] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string>("");
+  const [savedSuccessInfo, setSavedSuccessInfo] = useState<{
+    type: "income" | "expense";
+    typeLabel: string;
+    formattedAmount: string;
+    category: string;
+    dateLabel: string;
+  } | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) {
+        clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
   const [tempDailyBudget, setTempDailyBudget] = useState(
     financeData.dailyBudget.toString(),
   );
@@ -159,7 +190,11 @@ export const FinanceScreen: React.FC = () => {
     if (Platform.OS === "android") {
       ToastAndroid.show(msg, ToastAndroid.SHORT);
     } else {
-      Alert.alert("VORFÍNE", msg);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      setToastMsg(msg);
+      toastTimerRef.current = setTimeout(() => {
+        setToastMsg((prev) => (prev === msg ? null : prev));
+      }, 2600);
     }
   };
 
@@ -180,6 +215,9 @@ export const FinanceScreen: React.FC = () => {
     dailyLimit > 0
       ? Math.min(Math.round((dailySpent / dailyLimit) * 100), 100)
       : 0;
+  const dailyRawPercent =
+    dailyLimit > 0 ? Math.round((dailySpent / dailyLimit) * 100) : 0;
+  const dailyTier: BudgetAlertTier = getBudgetTier(dailyRawPercent);
   const isDailyOver = dailyLimit > 0 && dailySpent >= dailyLimit;
   const isDailyNear =
     dailyLimit > 0 && dailySpent >= dailyLimit * 0.8 && !isDailyOver;
@@ -191,6 +229,9 @@ export const FinanceScreen: React.FC = () => {
     monthlyLimit > 0
       ? Math.min(Math.round((monthlySpent / monthlyLimit) * 100), 100)
       : 0;
+  const monthlyRawPercent =
+    monthlyLimit > 0 ? Math.round((monthlySpent / monthlyLimit) * 100) : 0;
+  const monthlyTier: BudgetAlertTier = getBudgetTier(monthlyRawPercent);
   const isMonthlyOver = monthlyLimit > 0 && monthlySpent >= monthlyLimit;
   const isMonthlyNear =
     monthlyLimit > 0 && monthlySpent >= monthlyLimit * 0.8 && !isMonthlyOver;
@@ -202,24 +243,25 @@ export const FinanceScreen: React.FC = () => {
     yearlyLimit > 0
       ? Math.min(Math.round((yearlySpent / yearlyLimit) * 100), 100)
       : 0;
+  const yearlyRawPercent =
+    yearlyLimit > 0 ? Math.round((yearlySpent / yearlyLimit) * 100) : 0;
+  const yearlyTier: BudgetAlertTier = getBudgetTier(yearlyRawPercent);
   const isYearlyOver = yearlyLimit > 0 && yearlySpent >= yearlyLimit;
   const isYearlyNear =
     yearlyLimit > 0 && yearlySpent >= yearlyLimit * 0.8 && !isYearlyOver;
 
-  const renderBudgetStatusBadge = (
-    limit: number,
-    isOver: boolean,
-    isNear: boolean,
-  ) => {
+  const renderBudgetStatusBadge = (limit: number, tier: BudgetAlertTier) => {
     if (limit <= 0) return null;
+    const isCritical = tier === "critical";
+    const isWarning = tier === "warning";
     return (
       <View
         style={[
           styles.annualBadge,
           {
-            backgroundColor: isOver
+            backgroundColor: isCritical
               ? "#FEE2E2"
-              : isNear
+              : isWarning
                 ? "#FEF3C7"
                 : "#DCFCE7",
           },
@@ -229,11 +271,11 @@ export const FinanceScreen: React.FC = () => {
           style={[
             styles.annualBadgeText,
             {
-              color: isOver ? "#DC2626" : isNear ? "#D97706" : "#16A34A",
+              color: isCritical ? "#DC2626" : isWarning ? "#D97706" : "#16A34A",
             },
           ]}
         >
-          {isOver ? "Over Limit" : isNear ? "Mendekati 80%" : "Terkendali"}
+          {isCritical ? "Waspada!" : isWarning ? "Siaga" : "Terkendali"}
         </Text>
       </View>
     );
@@ -243,17 +285,23 @@ export const FinanceScreen: React.FC = () => {
   const handleSaveTransaction = () => {
     const amountNum = parseInt(transAmount.replace(/[^0-9]/g, ""), 10);
     if (isNaN(amountNum) || amountNum <= 0) {
-      Alert.alert(
-        "Perhatian",
-        "Silakan masukkan nominal transaksi yang valid.",
-      );
+      const msg = "Silakan masukkan nominal transaksi yang valid.";
+      setFormError(msg);
+      if (Platform.OS !== "web") {
+        Alert.alert("Perhatian", msg);
+      }
       return;
     }
     if (!transTitle.trim()) {
-      Alert.alert("Perhatian", "Silakan masukkan keterangan transaksi.");
+      const msg = "Silakan masukkan keterangan transaksi.";
+      setFormError(msg);
+      if (Platform.OS !== "web") {
+        Alert.alert("Perhatian", msg);
+      }
       return;
     }
 
+    setFormError("");
     addTransaction({
       title: transTitle.trim(),
       note: transType === "income" ? "Pemasukan" : "Pengeluaran",
@@ -272,30 +320,13 @@ export const FinanceScreen: React.FC = () => {
     setTransAmount("");
     setTransReceiptUri(null);
 
-    Alert.alert(
-      "Transaksi Berhasil Disimpan",
-      `${typeLabel} sebesar ${formatted} berhasil dicatat pada tanggal ${dateLabel} dan disinkronkan ke riwayat transaksi.`,
-      [
-        {
-          text: "Lihat di Dashboard",
-          onPress: () => {
-            setActiveTab("home");
-            router.replace("/" as any);
-          },
-        },
-        {
-          text: "Lihat Riwayat",
-          onPress: () => {
-            if (transType === "income") {
-              router.push("/income" as any);
-            } else {
-              router.push("/expense" as any);
-            }
-          },
-        },
-        { text: "OK", style: "cancel" },
-      ],
-    );
+    setSavedSuccessInfo({
+      type: transType,
+      typeLabel,
+      formattedAmount: formatted,
+      category: transCategory,
+      dateLabel,
+    });
   };
 
   const handleSaveBudget = () => {
@@ -536,11 +567,7 @@ export const FinanceScreen: React.FC = () => {
                 <View style={styles.progressHeader}>
                   <View style={styles.annualHeaderTitleRow}>
                     <Text style={styles.progressLabel}>/ hari</Text>
-                    {renderBudgetStatusBadge(
-                      dailyLimit,
-                      isDailyOver,
-                      isDailyNear,
-                    )}
+                    {renderBudgetStatusBadge(dailyLimit, dailyTier)}
                   </View>
                   <Text style={styles.progressValues}>
                     {formatRupiah(dailySpent)} / {formatRupiah(dailyLimit)} (
@@ -553,11 +580,12 @@ export const FinanceScreen: React.FC = () => {
                       styles.progressBarFill,
                       {
                         width: `${dailyPercentage}%`,
-                        backgroundColor: isDailyOver
-                          ? "#E74C3C"
-                          : isDailyNear
-                            ? "#F39C12"
-                            : "#2ECC71",
+                        backgroundColor:
+                          dailyTier === "critical"
+                            ? "#E74C3C"
+                            : dailyTier === "warning"
+                              ? "#F39C12"
+                              : "#2ECC71",
                       },
                     ]}
                   />
@@ -575,11 +603,7 @@ export const FinanceScreen: React.FC = () => {
                 <View style={styles.progressHeader}>
                   <View style={styles.annualHeaderTitleRow}>
                     <Text style={styles.progressLabel}>/ bulan</Text>
-                    {renderBudgetStatusBadge(
-                      monthlyLimit,
-                      isMonthlyOver,
-                      isMonthlyNear,
-                    )}
+                    {renderBudgetStatusBadge(monthlyLimit, monthlyTier)}
                   </View>
                   <Text style={styles.progressValues}>
                     {formatRupiah(monthlySpent)} / {formatRupiah(monthlyLimit)}{" "}
@@ -592,11 +616,12 @@ export const FinanceScreen: React.FC = () => {
                       styles.progressBarFill,
                       {
                         width: `${monthlyPercentage}%`,
-                        backgroundColor: isMonthlyOver
-                          ? "#E74C3C"
-                          : isMonthlyNear
-                            ? "#F39C12"
-                            : "#3498DB",
+                        backgroundColor:
+                          monthlyTier === "critical"
+                            ? "#E74C3C"
+                            : monthlyTier === "warning"
+                              ? "#F39C12"
+                              : "#3498DB",
                       },
                     ]}
                   />
@@ -614,11 +639,7 @@ export const FinanceScreen: React.FC = () => {
                 <View style={styles.progressHeader}>
                   <View style={styles.annualHeaderTitleRow}>
                     <Text style={styles.progressLabel}>/ tahun</Text>
-                    {renderBudgetStatusBadge(
-                      yearlyLimit,
-                      isYearlyOver,
-                      isYearlyNear,
-                    )}
+                    {renderBudgetStatusBadge(yearlyLimit, yearlyTier)}
                   </View>
                   <Text style={styles.progressValues}>
                     {formatRupiah(yearlySpent)} / {formatRupiah(yearlyLimit)} (
@@ -631,11 +652,12 @@ export const FinanceScreen: React.FC = () => {
                       styles.progressBarFill,
                       {
                         width: `${yearlyPercentage}%`,
-                        backgroundColor: isYearlyOver
-                          ? "#E74C3C"
-                          : isYearlyNear
-                            ? "#F39C12"
-                            : "#0284C7",
+                        backgroundColor:
+                          yearlyTier === "critical"
+                            ? "#E74C3C"
+                            : yearlyTier === "warning"
+                              ? "#F39C12"
+                              : "#0284C7",
                       },
                     ]}
                   />
@@ -721,7 +743,10 @@ export const FinanceScreen: React.FC = () => {
               placeholderTextColor="#98A2B3"
               keyboardType="numeric"
               value={transAmount}
-              onChangeText={(val) => setTransAmount(formatThousandsInput(val))}
+              onChangeText={(val) => {
+                setTransAmount(formatThousandsInput(val));
+                if (formError) setFormError("");
+              }}
             />
           </View>
 
@@ -732,7 +757,10 @@ export const FinanceScreen: React.FC = () => {
               placeholder="Contoh: Beli makan siang, Gaji bulanan..."
               placeholderTextColor="#98A2B3"
               value={transTitle}
-              onChangeText={setTransTitle}
+              onChangeText={(val) => {
+                setTransTitle(val);
+                if (formError) setFormError("");
+              }}
             />
           </View>
 
@@ -744,6 +772,13 @@ export const FinanceScreen: React.FC = () => {
             onRemovePhoto={() => setTransReceiptUri(null)}
           />
 
+          {formError ? (
+            <View style={styles.formErrorBox}>
+              <Ionicons name="alert-circle" size={16} color="#DC2626" />
+              <Text style={styles.formErrorText}>{formError}</Text>
+            </View>
+          ) : null}
+
           <Pressable
             style={styles.submitTransBtn}
             onPress={handleSaveTransaction}
@@ -754,6 +789,105 @@ export const FinanceScreen: React.FC = () => {
           </Pressable>
         </View>
       </ScrollView>
+
+      {/* Custom Success Modal (Opsi 1 - Modern lintas platform Android/iOS/Web) */}
+      <Modal
+        visible={Boolean(savedSuccessInfo)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSavedSuccessInfo(null)}
+      >
+        <View style={styles.successBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setSavedSuccessInfo(null)}
+            accessibilityLabel="Tutup ringkasan transaksi"
+          />
+          {savedSuccessInfo ? (
+            <View style={styles.successCard}>
+              <View style={styles.successIconCircle}>
+                <Ionicons name="checkmark" size={30} color="#16A34A" />
+              </View>
+
+              <Text style={styles.successTitle}>
+                Transaksi Berhasil Disimpan
+              </Text>
+              <Text style={styles.successSubtitle}>
+                {savedSuccessInfo.typeLabel} sebesar{" "}
+                {savedSuccessInfo.formattedAmount} berhasil dicatat pada{" "}
+                {savedSuccessInfo.dateLabel}
+              </Text>
+
+              <View style={styles.successSummaryPill}>
+                <Ionicons
+                  name={
+                    savedSuccessInfo.type === "income"
+                      ? "trending-up-outline"
+                      : "pricetag-outline"
+                  }
+                  size={15}
+                  color="#475569"
+                />
+                <Text style={styles.successSummaryText} numberOfLines={1}>
+                  {savedSuccessInfo.category} • {savedSuccessInfo.dateLabel}
+                </Text>
+              </View>
+
+              <View style={styles.successBtnRow}>
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.successPrimaryBtn,
+                    pressed && { opacity: 0.85 },
+                  ]}
+                  onPress={() => {
+                    const targetRoute =
+                      savedSuccessInfo.type === "income"
+                        ? "/income"
+                        : "/expense";
+                    setSavedSuccessInfo(null);
+                    router.push(targetRoute as any);
+                  }}
+                >
+                  <Text style={styles.successPrimaryBtnText}>
+                    Lihat Riwayat
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.successSecondaryBtn,
+                    pressed && { backgroundColor: "#F0FDF9" },
+                  ]}
+                  onPress={() => {
+                    setSavedSuccessInfo(null);
+                    setActiveTab("home");
+                    router.replace("/" as any);
+                  }}
+                >
+                  <Text style={styles.successSecondaryBtnText}>
+                    Ke Dashboard
+                  </Text>
+                </Pressable>
+              </View>
+
+              <Pressable
+                style={styles.successDoneBtn}
+                onPress={() => setSavedSuccessInfo(null)}
+              >
+                <Text style={styles.successDoneBtnText}>Selesai</Text>
+              </Pressable>
+            </View>
+          ) : null}
+        </View>
+      </Modal>
+
+      {/* Non-blocking Toast Feedback (Web / iOS) */}
+      {toastMsg ? (
+        <View style={styles.toastContainer}>
+          <Ionicons name="checkmark-circle" size={16} color={Colors.white} />
+          <Text style={styles.toastText}>{toastMsg}</Text>
+        </View>
+      ) : null}
 
       {/* Bottom Navigation */}
       <BottomNavBar activeTab="finance" onSelectTab={handleTabSelect} />
@@ -1047,6 +1181,151 @@ const styles = StyleSheet.create({
     color: Colors.white,
     fontWeight: "600",
     fontSize: 13,
+  },
+  formErrorBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#FEF2F2",
+    borderWidth: 1,
+    borderColor: "#FECACA",
+    borderRadius: BorderRadius.md,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: Spacing.xs,
+  },
+  formErrorText: {
+    flex: 1,
+    fontSize: 12.5,
+    color: "#DC2626",
+  },
+  toastContainer: {
+    position: "absolute",
+    bottom: 84,
+    left: Spacing.lg,
+    right: Spacing.lg,
+    backgroundColor: "#1F4D47",
+    borderRadius: BorderRadius.md,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.2,
+    shadowRadius: 6,
+    elevation: 6,
+  },
+  toastText: {
+    flex: 1,
+    color: Colors.white,
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  successBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(15, 23, 42, 0.52)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: Spacing.lg,
+  },
+  successCard: {
+    width: "100%",
+    maxWidth: 360,
+    backgroundColor: Colors.white,
+    borderRadius: 24,
+    paddingHorizontal: 24,
+    paddingTop: 26,
+    paddingBottom: 18,
+    alignItems: "center",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.18,
+    shadowRadius: 20,
+    elevation: 16,
+  },
+  successIconCircle: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: "#DCFCE7",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 16,
+  },
+  successTitle: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#0F172A",
+    textAlign: "center",
+    marginBottom: 8,
+  },
+  successSubtitle: {
+    fontSize: 13.5,
+    color: "#64748B",
+    textAlign: "center",
+    lineHeight: 19,
+    marginBottom: 14,
+  },
+  successSummaryPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#F1F5F9",
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: BorderRadius.round,
+    marginBottom: 20,
+    maxWidth: "100%",
+  },
+  successSummaryText: {
+    fontSize: 12.5,
+    fontWeight: "600",
+    color: "#334155",
+  },
+  successBtnRow: {
+    flexDirection: "row",
+    gap: 10,
+    width: "100%",
+  },
+  successPrimaryBtn: {
+    flex: 1,
+    backgroundColor: Colors.primary,
+    paddingVertical: 12,
+    borderRadius: BorderRadius.md,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  successPrimaryBtnText: {
+    color: Colors.white,
+    fontSize: 13.5,
+    fontWeight: "700",
+  },
+  successSecondaryBtn: {
+    flex: 1,
+    backgroundColor: Colors.white,
+    borderWidth: 1.5,
+    borderColor: Colors.primary,
+    paddingVertical: 12,
+    borderRadius: BorderRadius.md,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  successSecondaryBtnText: {
+    color: Colors.primary,
+    fontSize: 13.5,
+    fontWeight: "700",
+  },
+  successDoneBtn: {
+    paddingTop: 14,
+    paddingBottom: 4,
+    paddingHorizontal: 20,
+  },
+  successDoneBtnText: {
+    color: "#475569",
+    fontSize: 13.5,
+    fontWeight: "600",
   },
 });
 

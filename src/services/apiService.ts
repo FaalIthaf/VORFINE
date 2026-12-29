@@ -647,9 +647,14 @@ export async function fetchSupabaseTransactions(
             : parseFloat(row.amount) || 0,
         type: row.type === "income" ? "income" : "expense",
         category: row.category || "Lainnya",
-        date:
-          row.date ||
-          new Date(row.created_at || Date.now()).toISOString().split("T")[0],
+        date: (() => {
+          if (row.date) return row.date;
+          const fallbackDate = new Date(row.created_at || Date.now());
+          const y = fallbackDate.getFullYear();
+          const m = String(fallbackDate.getMonth() + 1).padStart(2, "0");
+          const d = String(fallbackDate.getDate()).padStart(2, "0");
+          return `${y}-${m}-${d}`;
+        })(),
         description: row.note || row.description || "",
         status: "completed",
         balanceAfter: balIntPart ? parseInt(balIntPart, 10) || 0 : 0,

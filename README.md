@@ -10,8 +10,7 @@ Aplikasi pencatat keuangan pribadi, monitoring anggaran otomatis (harian, bulana
 - **Device Access & Notifikasi:**
   - `expo-camera` — memotret foto bukti pemasukan & pengeluaran
   - `expo-document-picker` — melampirkan file bukti transaksi (gambar/PDF, opsional)
-  - `expo-notifications` — notifikasi lokal, terjadwal, remote push, dan navigasi cold-start
-  - `expo-device` — verifikasi perangkat fisik untuk pendaftaran Expo Push Token
+  - `expo-notifications` — notifikasi lokal, terjadwal, dan navigasi cold-start
 
 ## Akun Demo (Wajib Aktif)
 
@@ -26,7 +25,7 @@ Aplikasi pencatat keuangan pribadi, monitoring anggaran otomatis (harian, bulana
 - **Jurnal harian**, dimana pengguna bisa melihat surplus atau defisit keuangan per harinya dalam tampilan kalender bulanan.
 - **Pencatatan pemasukan & pengeluaran**, bisa tambah, edit, atau hapus transaksi dengan kategori, tanggal, dan nominal yang langsung otomatis terformat ke Rupiah.
 - **Bukti transaksi (kamera & pilih dokumen)**, pengguna bisa foto struk/nota langsung pakai kamera atau melampirkan file gambar/PDF secara opsional supaya ingat uangnya didapat dari mana dan dipakai untuk apa.
-- **Penganggaran (budgeting)**, untuk menentukan batas budget harian, bulanan, dan tahunan agar pengeluaran lebih terkontrol dan tidak bocor, lengkap dengan status terkendali / mendekati batas / over limit yang otomatis reset tiap hari.
+- **Penganggaran (budgeting)**, untuk menentukan batas budget harian, bulanan, dan tahunan agar pengeluaran lebih terkontrol dan tidak bocor, lengkap dengan status Terkendali / Siaga / Waspada! yang otomatis reset tiap hari.
 - **Jadwal harian**, untuk mencatat dan menata kegiatan sehari-hari lengkap dengan jam dan tanda selesai.
 - **Pengingat & notifikasi**, untuk mengingatkan jadwal yang akan datang serta memberi peringatan otomatis kalau pengeluaran mulai mendekati atau melewati budget.
 - **Akun & sinkronisasi cloud**, data transaksi, anggaran, dan jadwal tersimpan aman di akun masing-masing lewat Supabase jadi bisa tetap sinkron saat login di perangkat berbeda.

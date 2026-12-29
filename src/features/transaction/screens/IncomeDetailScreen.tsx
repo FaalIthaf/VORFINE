@@ -58,7 +58,6 @@ export const IncomeDetailScreen: React.FC = () => {
     addTransaction,
     updateTransaction,
     deleteTransaction,
-    financeData,
     capturedReceiptUri,
     setCapturedReceiptUri,
   } = useApp();

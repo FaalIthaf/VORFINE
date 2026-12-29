@@ -193,17 +193,19 @@ export const SignInScreen: React.FC = () => {
         </ScrollView>
       </KeyboardAvoidingView>
 
-      {/* Forgot Password 3-Step Wizard Modal */}
+      {/* Forgot Password Modal (Supabase Auth resetPasswordForEmail) */}
       {isForgotPasswordVisible && (
         <ForgotPasswordModal
           visible={isForgotPasswordVisible}
           onClose={() => setIsForgotPasswordVisible(false)}
           onSuccess={(email) => {
             setEmailOrUsername(email);
-            Alert.alert(
-              "Berhasil",
-              "Kata sandi berhasil diperbarui. Silakan masuk menggunakan kata sandi baru Anda.",
-            );
+            if (Platform.OS !== "web") {
+              Alert.alert(
+                "Tautan Reset Terkirim",
+                "Silakan periksa kotak masuk atau folder spam email Anda untuk mengatur ulang kata sandi.",
+              );
+            }
           }}
         />
       )}

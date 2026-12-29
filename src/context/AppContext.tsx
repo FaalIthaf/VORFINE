@@ -8,7 +8,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import {
   FinanceData,
   NotificationItem,
@@ -30,6 +30,7 @@ import { getAccountStorageKey, loadData, saveData, STORAGE_KEYS } from "../utils
 import { useAuth } from "@/features/auth";
 import {
   buildBudgetAlertContent,
+  cancelAllScheduledNotifications,
   cancelScheduledNotification,
   computeScheduleTriggerDate,
   configureNotifications,
@@ -258,17 +259,49 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
   const [currentTime, setCurrentTime] = useState<Date>(() => new Date());
 
   useEffect(() => {
-    const timer = setInterval(() => {
+    const syncNow = () => {
       const next = new Date();
       setCurrentTime((prev) =>
         prev.getMinutes() !== next.getMinutes() ||
         prev.getHours() !== next.getHours() ||
-        prev.getDate() !== next.getDate()
+        prev.getDate() !== next.getDate() ||
+        prev.getMonth() !== next.getMonth() ||
+        prev.getFullYear() !== next.getFullYear()
           ? next
           : prev,
       );
-    }, 15000);
-    return () => clearInterval(timer);
+    };
+
+    const timer = setInterval(syncNow, 5000);
+    const appStateSub = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        syncNow();
+      }
+    });
+
+    const handleVisibilityChange = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        syncNow();
+      }
+    };
+
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      window.addEventListener("focus", syncNow);
+      if (typeof document !== "undefined") {
+        document.addEventListener("visibilitychange", handleVisibilityChange);
+      }
+    }
+
+    return () => {
+      clearInterval(timer);
+      appStateSub.remove();
+      if (Platform.OS === "web" && typeof window !== "undefined") {
+        window.removeEventListener("focus", syncNow);
+        if (typeof document !== "undefined") {
+          document.removeEventListener("visibilitychange", handleVisibilityChange);
+        }
+      }
+    };
   }, []);
 
   // Track pending deferred timeouts so unmount cleans up cleanly (anti memory leak)
@@ -348,6 +381,11 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
 
   // Reset store to clear all memory on logout, account switch, or new registration
   const resetStore = useCallback(() => {
+    pendingTimeoutsRef.current.forEach((t) => clearTimeout(t));
+    pendingTimeoutsRef.current.clear();
+    triggeredScheduleAlerts.current.clear();
+    cancelAllScheduledNotifications().catch(() => {});
+
     setProfiles([]);
     setSelectedProfileId("");
     setFinanceByProfile({});
@@ -555,6 +593,60 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
         if (financeRecomputed) {
           await saveData(financeKey, loadedFinance);
         }
+
+        // Bersihkan seluruh notifikasi terjadwal sisa akun sebelumnya lalu jadwalkan ulang khusus akun aktif
+        await cancelAllScheduledNotifications();
+        if (isCancelled) return;
+
+        let schedRescheduled = false;
+        const nowMs = Date.now();
+        for (const pId of Object.keys(loadedSched)) {
+          const list = loadedSched[pId] || [];
+          const nextList: ScheduleItem[] = [];
+          for (const item of list) {
+            const triggerDate =
+              item.alarmEnabled && !item.completed && !item.reminderTriggered
+                ? computeScheduleTriggerDate(item)
+                : null;
+            if (triggerDate && triggerDate.getTime() > nowMs) {
+              const reminderMins = parseReminderMinutes(item.reminderTime);
+              const reminderLabel =
+                item.reminderTime || `${reminderMins} Menit Sebelum`;
+              const startLabel = item.startTime || item.time;
+              const newNotifId = await scheduleLocalNotification({
+                title: `Pengingat Jadwal: ${item.title}`,
+                body: `"${item.title}" akan dimulai dalam ${reminderMins} menit (${startLabel}).`,
+                triggerDate,
+                category: "schedule",
+                channelId: NOTIFICATION_CHANNELS.SCHEDULE,
+                data: {
+                  category: "schedule",
+                  route: "/schedule",
+                  scheduleId: item.id,
+                  profileId: pId,
+                  reminderTime: reminderLabel,
+                  dateKey: item.dateKey,
+                  startTime: startLabel,
+                },
+              });
+              if (newNotifId && newNotifId !== item.notificationId) {
+                nextList.push({ ...item, notificationId: newNotifId });
+                schedRescheduled = true;
+                continue;
+              }
+            } else if (item.notificationId) {
+              nextList.push({ ...item, notificationId: undefined });
+              schedRescheduled = true;
+              continue;
+            }
+            nextList.push(item);
+          }
+          loadedSched[pId] = nextList;
+        }
+        if (schedRescheduled && !isCancelled) {
+          await saveData(schedKey, loadedSched);
+        }
+        if (isCancelled) return;
 
         setProfiles(loadedProfiles);
         setSelectedProfileId(loadedSelected || "1");
@@ -821,6 +913,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
 
   // Listen to native OS notifications arriving while app is open (records schedule triggers cleanly)
   useEffect(() => {
+    if (!user) return;
     const unsubscribe = subscribeNotificationReceived((notification) => {
       const data = notification.request?.content?.data as
         | Record<string, any>
@@ -891,7 +984,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
     });
 
     return unsubscribe;
-  }, [addNotification, selectedProfileId, getAccountKey]);
+  }, [user, addNotification, selectedProfileId, getAccountKey]);
 
   // Budget Threshold Tiered Check: Setiap kenaikan kelipatan 10% (10%, 20%, ..., 100%)
   // untuk Budget Harian, Bulanan, dan Tahunan (hanya bila limit > 0)
@@ -1690,6 +1783,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
 
   // Foreground Scheduler Fallback (memastikan pengingat tetap terpicu walau tanpa OS notification permission)
   useEffect(() => {
+    if (!user || !selectedProfileId) return;
     const checkScheduleReminders = () => {
       const now = new Date();
       const currentYearNum = now.getFullYear();
@@ -1772,7 +1866,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({
 
     const intervalId = setInterval(checkScheduleReminders, 5000);
     return () => clearInterval(intervalId);
-  }, [schedulesByProfile, selectedProfileId, addNotification, getAccountKey]);
+  }, [user, schedulesByProfile, selectedProfileId, addNotification, getAccountKey]);
 
   // Filtered schedules for calendar screen and home screen (memoized)
   const filteredSchedules = useMemo(() => {

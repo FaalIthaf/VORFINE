@@ -83,8 +83,8 @@ export const parseTransactionDate = (item: {
       }
     }
 
-    // Format ISO YYYY-MM-DD
-    const isoMatch = item.date.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+    // Format tanggal murni ISO YYYY-MM-DD (tanpa komponen waktu)
+    const isoMatch = item.date.match(/^\s*(\d{4})-(\d{1,2})-(\d{1,2})\s*$/);
     if (isoMatch) {
       return new Date(
         parseInt(isoMatch[1], 10),
@@ -109,7 +109,9 @@ export const parseTransactionDate = (item: {
 
   // 2. Periksa item.rawDate
   if (item.rawDate) {
-    const isoMatch = item.rawDate.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+    // Hanya parse manual untuk tanggal murni YYYY-MM-DD tanpa waktu;
+    // string ISO UTC penuh diparse lewat new Date(...) agar sesuai zona waktu lokal (WIB).
+    const isoMatch = item.rawDate.match(/^\s*(\d{4})-(\d{1,2})-(\d{1,2})\s*$/);
     if (isoMatch) {
       return new Date(
         parseInt(isoMatch[1], 10),

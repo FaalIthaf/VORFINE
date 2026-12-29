@@ -1,30 +1,35 @@
-import { useRouter } from "expo-router";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  FlatList,
-  ListRenderItem,
-  Platform,
-  RefreshControl,
-  StatusBar,
-  StyleSheet,
-  Text,
-  ToastAndroid,
-  View,
-} from "react-native";
-import { Ionicons } from "@expo/vector-icons";
-import { NotificationCard } from "../components/NotificationCard";
-import { NotificationFilterBar } from "../components/NotificationFilterBar";
-import { NotificationHeader } from "../components/NotificationHeader";
-import { PushTestModal } from "../components/PushTestModal";
-import {
-  BorderRadius,
-  Colors,
-  MaxContentWidth,
-  Spacing,
+    BorderRadius,
+    Colors,
+    MaxContentWidth,
+    Spacing,
 } from "@/constants/theme";
 import { useApp } from "@/context/AppContext";
 import { resolveNotificationNavigationTarget } from "@/services/notificationHelpers";
 import { NotificationItem } from "@/types";
+import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
+import React, {
+    useCallback,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+} from "react";
+import {
+    FlatList,
+    ListRenderItem,
+    Platform,
+    RefreshControl,
+    StatusBar,
+    StyleSheet,
+    Text,
+    ToastAndroid,
+    View,
+} from "react-native";
+import { NotificationCard } from "../components/NotificationCard";
+import { NotificationFilterBar } from "../components/NotificationFilterBar";
+import { NotificationHeader } from "../components/NotificationHeader";
 
 export const NotificationScreen: React.FC = () => {
   const router = useRouter();
@@ -43,7 +48,6 @@ export const NotificationScreen: React.FC = () => {
   const [isUnreadOnly, setIsUnreadOnly] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const [isPushModalVisible, setIsPushModalVisible] = useState<boolean>(false);
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -167,10 +171,7 @@ export const NotificationScreen: React.FC = () => {
     return sorted;
   }, [notifications, isUnreadOnly]);
 
-  const keyExtractor = useCallback(
-    (item: NotificationItem) => item.id,
-    [],
-  );
+  const keyExtractor = useCallback((item: NotificationItem) => item.id, []);
 
   const renderItem: ListRenderItem<NotificationItem> = useCallback(
     ({ item }) => (
@@ -215,7 +216,12 @@ export const NotificationScreen: React.FC = () => {
         { backgroundColor: currentBackgroundColor },
       ]}
     >
-      <StatusBar {...({ barStyle: "light-content", backgroundColor: Colors.primary } as any)} />
+      <StatusBar
+        {...({
+          barStyle: "light-content",
+          backgroundColor: Colors.primary,
+        } as any)}
+      />
 
       {/* Top Bar Header */}
       <NotificationHeader onBackPress={handleBack} />
@@ -228,7 +234,6 @@ export const NotificationScreen: React.FC = () => {
         totalCount={notifications.length}
         onMarkAllRead={handleMarkAllRead}
         onClearAll={handleClearAll}
-        onOpenPushTest={() => setIsPushModalVisible(true)}
       />
 
       {/* Virtualized Notification List (FlatList untuk performa optimal) */}
@@ -252,12 +257,6 @@ export const NotificationScreen: React.FC = () => {
             tintColor={Colors.primary}
           />
         }
-      />
-
-      {/* Modal Pendaftaran Token Push & Uji Push Jarak Jauh */}
-      <PushTestModal
-        visible={isPushModalVisible}
-        onClose={() => setIsPushModalVisible(false)}
       />
 
       {/* Non-blocking Toast Feedback (Web / iOS) */}

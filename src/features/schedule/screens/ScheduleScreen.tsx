@@ -39,9 +39,7 @@ export const ScheduleScreen: React.FC = () => {
     setSearchQuery,
     filteredSchedules,
     deleteSchedule,
-    toggleCompleteSchedule,
     addSchedule,
-    activeTab,
     setActiveTab,
   } = useApp();
 

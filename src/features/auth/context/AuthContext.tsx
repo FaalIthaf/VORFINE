@@ -9,13 +9,8 @@ import * as SecureStore from "expo-secure-store";
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { Platform } from "react-native";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
+import { cancelAllScheduledNotifications } from "@/services/notificationService";
 import { Session, User as SupabaseUser } from "@supabase/supabase-js";
-
-export interface RegisteredUser {
-  email: string;
-  password: string;
-  user: User;
-}
 
 export interface AuthContextType {
   user: User | null;
@@ -25,7 +20,6 @@ export interface AuthContextType {
   isLoading: boolean;
   isAuthenticated: boolean;
   rememberMe: boolean;
-  hasRegisteredUsers: boolean;
   accessToken: string | null;
   signOut: () => Promise<void>;
   logout: () => Promise<void>;
@@ -42,18 +36,9 @@ export interface AuthContextType {
     smartNotifications?: boolean;
   }) => Promise<{ success: boolean; message?: string }>;
   updateProfile: (updated: Partial<User>) => Promise<void>;
-  verifyBiometric: (type: "face" | "fingerprint") => Promise<boolean>;
-  toggleBiometrics: (enabled?: boolean) => Promise<void>;
-  /** Instant switch — no re-login required */
-  switchAccount: (
-    email: string,
-  ) => Promise<{ success: boolean; message?: string }>;
-  /** Forgot-password: look up account by email/username */
-  findAccount: (emailOrUsername: string) => Promise<RegisteredUser | null>;
-  /** Forgot-password: reset password for a given email */
+  /** Forgot-password via Supabase Auth resetPasswordForEmail */
   resetPassword: (
     email: string,
-    newPassword: string,
   ) => Promise<{ success: boolean; message?: string }>;
 }
 
@@ -68,25 +53,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [rememberMe, setRememberMe] = useState<boolean>(true);
   const [loading, setLoading] = useState<boolean>(true);
-  const isLoading = loading;
-  const [hasRegisteredUsers, setHasRegisteredUsers] = useState<boolean>(false);
   const [accessToken, setAccessToken] = useState<string | null>("vf_local_active");
-
-  // ─── Ambil daftar pengguna tersimpan dari Secure Storage lokal ────
-  const getRegisteredUsers = async (): Promise<RegisteredUser[]> => {
-    const users = await loadSecureJSON<RegisteredUser[]>(
-      SECURE_KEYS.REGISTERED_USERS,
-      [],
-    );
-    return users || [];
-  };
-
-  // ─── Simpan pengguna ke Secure Storage lokal ───────────────────────
-  const saveRegisteredUsers = async (
-    users: RegisteredUser[],
-  ): Promise<void> => {
-    await saveSecureJSON(SECURE_KEYS.REGISTERED_USERS, users);
-  };
 
   // ─── Simpan sesi aktif ke Secure Storage lokal ────────────────────
   const saveSession = async (
@@ -460,77 +427,54 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   };
 
-  // ─── Instant Account Switch (NO re-login!) ────────────────────────
-  const switchAccount = async (
-    email: string,
-  ): Promise<{ success: boolean; message?: string }> => {
-    try {
-      const registeredUsers = await getRegisteredUsers();
-      const target = registeredUsers.find(
-        (u) => u.email.toLowerCase() === email.toLowerCase(),
-      );
-
-      if (!target) {
-        return { success: false, message: "Akun tidak ditemukan." };
-      }
-
-      const activeUser = target.user;
-      setUser(activeUser);
-      setIsAuthenticated(true);
-      setRememberMe(true);
-      await saveSession(activeUser, true);
-
-      return { success: true };
-    } catch (err) {
-      console.warn("Switch account error:", err);
-      return { success: false, message: "Gagal mengganti akun." };
-    }
-  };
-
-  // ─── Find Account (for Forgot Password step 1) ────────────────────
-  const findAccount = async (
-    emailOrUsername: string,
-  ): Promise<RegisteredUser | null> => {
-    try {
-      const trimmed = emailOrUsername.trim().toLowerCase();
-      const registeredUsers = await getRegisteredUsers();
-      const found = registeredUsers.find(
-        (u) =>
-          u.email.toLowerCase() === trimmed ||
-          u.user.fullName.toLowerCase() === trimmed,
-      );
-      return found || null;
-    } catch {
-      return null;
-    }
-  };
-
-  // ─── Reset Password (for Forgot Password step 3) ──────────────────
+  // ─── Reset Password via Supabase Auth ─────────────────────────────
   const resetPassword = async (
     email: string,
-    newPassword: string,
   ): Promise<{ success: boolean; message?: string }> => {
     try {
-      if (newPassword.length < 6) {
-        return { success: false, message: "Kata sandi minimal 6 karakter." };
+      if (!isSupabaseConfigured) {
+        return {
+          success: false,
+          message:
+            "Konfigurasi Supabase (.env) belum diisi. Salin .env.example menjadi .env lalu masukkan kredensial Supabase.",
+        };
       }
-      const registeredUsers = await getRegisteredUsers();
-      const idx = registeredUsers.findIndex(
-        (u) => u.email.toLowerCase() === email.toLowerCase(),
-      );
-      if (idx === -1) {
-        return { success: false, message: "Akun tidak ditemukan." };
+
+      const cleanEmail = email.trim().toLowerCase();
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      if (!cleanEmail || !emailRegex.test(cleanEmail)) {
+        return {
+          success: false,
+          message: "Masukkan alamat email yang valid (contoh: nama@domain.com).",
+        };
       }
-      registeredUsers[idx] = { ...registeredUsers[idx], password: newPassword };
-      await saveRegisteredUsers(registeredUsers);
+
+      const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail);
+      if (error) {
+        return {
+          success: false,
+          message: error.message || "Gagal mengirim tautan reset kata sandi.",
+        };
+      }
+
       return { success: true };
-    } catch {
-      return { success: false, message: "Gagal mengatur ulang kata sandi." };
+    } catch (err: any) {
+      return {
+        success: false,
+        message: err?.message || "Gagal mengirim tautan reset kata sandi.",
+      };
     }
   };
 
   // ─── Sign Out Supabase Auth (signOut & logout) ────────────────────
   const signOut = async () => {
+    // Batalkan semua notifikasi terjadwal, timer web, banner tray, & badge sebelum sesi ditutup
+    try {
+      await cancelAllScheduledNotifications();
+    } catch (err) {
+      console.warn("Failed to cancel scheduled notifications on logout:", err);
+    }
+
     try {
       await supabase.auth.signOut();
     } catch (err) {
@@ -566,35 +510,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     if (user) {
       const newUser = { ...user, ...updated };
       setUser(newUser);
-      await updateRegisteredUser(newUser);
       await saveSession(newUser, rememberMe);
     }
-  };
-
-  // ─── Biometrics ───────────────────────────────────────────────────
-  const verifyBiometric = async (
-    _type: "face" | "fingerprint",
-  ): Promise<boolean> => {
-    if (user) {
-      setIsAuthenticated(true);
-      await saveSession(user, true);
-    }
-    return true;
-  };
-
-  const toggleBiometrics = async (enabled?: boolean) => {
-    if (user) {
-      const nextVal = enabled !== undefined ? enabled : !user.biometricsEnabled;
-      await updateProfile({ biometricsEnabled: nextVal });
-    }
-  };
-
-  const updateRegisteredUser = async (updatedUser: User) => {
-    const registeredUsers = await getRegisteredUsers();
-    const updatedList = registeredUsers.map((ru) =>
-      ru.user.id === updatedUser.id ? { ...ru, user: updatedUser } : ru,
-    );
-    await saveRegisteredUsers(updatedList);
   };
 
   return (
@@ -607,17 +524,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         isLoading: loading,
         isAuthenticated,
         rememberMe,
-        hasRegisteredUsers,
         accessToken,
         signOut,
         logout,
         login,
         register,
         updateProfile,
-        verifyBiometric,
-        toggleBiometrics,
-        switchAccount,
-        findAccount,
         resetPassword,
       }}
     >

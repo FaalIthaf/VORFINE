@@ -10,8 +10,10 @@ export default function InfoRoute() {
       onSelectNavTab={(tab) => {
         if (tab === "home") {
           router.replace("/" as any);
+        } else if (tab === "schedule") {
+          router.push("/schedule" as any);
         } else if (tab === "finance") {
-          router.push("/income" as any);
+          router.push("/finance" as any);
         }
       }}
       onPressNotification={() => router.push("/notifications" as any)}

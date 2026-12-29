@@ -1,7 +1,7 @@
+import { Colors, Spacing } from "@/constants/theme";
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { Colors, Spacing } from "@/constants/theme";
 
 interface NotificationFilterBarProps {
   isChecked: boolean;
@@ -10,7 +10,6 @@ interface NotificationFilterBarProps {
   totalCount?: number;
   onMarkAllRead?: () => void;
   onClearAll?: () => void;
-  onOpenPushTest?: () => void;
 }
 
 export const NotificationFilterBar: React.FC<NotificationFilterBarProps> = ({
@@ -20,7 +19,6 @@ export const NotificationFilterBar: React.FC<NotificationFilterBarProps> = ({
   totalCount = 0,
   onMarkAllRead,
   onClearAll,
-  onOpenPushTest,
 }) => {
   return (
     <View
@@ -57,20 +55,6 @@ export const NotificationFilterBar: React.FC<NotificationFilterBarProps> = ({
 
         {/* Action Buttons */}
         <View style={styles.actionsRow}>
-          {onOpenPushTest && (
-            <Pressable
-              style={({ pressed }) => [
-                styles.actionBtn,
-                pressed && styles.pressedState,
-              ]}
-              onPress={onOpenPushTest}
-              accessibilityRole="button"
-              accessibilityLabel="Buka pendaftaran token dan uji push notification"
-            >
-              <Ionicons name="paper-plane-outline" size={14} color="#42767D" />
-              <Text style={styles.actionBtnText}>Push Token</Text>
-            </Pressable>
-          )}
           {unreadCount > 0 && onMarkAllRead && (
             <Pressable
               style={({ pressed }) => [

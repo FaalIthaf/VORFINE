@@ -134,16 +134,20 @@ export const SignUpScreen: React.FC = () => {
       });
 
       if (res.success) {
-        Alert.alert(
-          "Pendaftaran Berhasil",
-          "Akun VORFÍNE Anda berhasil dibuat! Anda akan diarahkan ke beranda.",
-          [
-            {
-              text: "Ke Beranda",
-              onPress: () => router.replace("/" as any),
-            },
-          ],
-        );
+        if (Platform.OS === "web") {
+          router.replace("/" as any);
+        } else {
+          Alert.alert(
+            "Pendaftaran Berhasil",
+            "Akun VORFÍNE Anda berhasil dibuat! Anda akan diarahkan ke beranda.",
+            [
+              {
+                text: "Ke Beranda",
+                onPress: () => router.replace("/" as any),
+              },
+            ],
+          );
+        }
       } else {
         setErrorMsg(res.message || "Gagal membuat akun.");
       }

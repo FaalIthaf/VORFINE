@@ -3,11 +3,10 @@ import { InAppNotificationBanner } from "@/components/InAppNotificationBanner";
 import { AppProvider } from "@/context/AppContext";
 import { AuthProvider, useAuth } from "@/features/auth";
 import {
-  clearLastNotificationResponse,
-  getLastNotificationResponse,
-  registerForPushNotificationsAsync,
-  resolveNotificationNavigationTarget,
-  subscribeNotificationResponse,
+    clearLastNotificationResponse,
+    getLastNotificationResponse,
+    resolveNotificationNavigationTarget,
+    subscribeNotificationResponse,
 } from "@/services/notificationService";
 import { Stack, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -28,7 +27,6 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
   const segments = useSegments();
   const router = useRouter();
   const handledNotificationIdRef = useRef<string | null>(null);
-  const registeredPushForUserRef = useRef<string | null>(null);
 
   // Pastikan status loading diperiksa dari loading (atau isLoading)
   const isAuthLoading = loading ?? isLoading;
@@ -95,7 +93,10 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
               },
             } as any);
           } catch (navErr) {
-            console.warn("[RootLayout] Gagal navigasi dari notifikasi:", navErr);
+            console.warn(
+              "[RootLayout] Gagal navigasi dari notifikasi:",
+              navErr,
+            );
           }
         });
       } catch (err) {
@@ -121,14 +122,6 @@ function AuthGuard({ children }: { children: React.ReactNode }) {
       handleNotificationResponse(lastResponse);
     }
   }, [user, isAuthLoading, inAuthGroup, handleNotificationResponse]);
-
-  // Registrasi otomatis Expo Push Token sekali per sesi login pengguna
-  useEffect(() => {
-    if (!user?.id || isAuthLoading) return;
-    if (registeredPushForUserRef.current === user.id) return;
-    registeredPushForUserRef.current = user.id;
-    registerForPushNotificationsAsync().catch(() => {});
-  }, [user?.id, isAuthLoading]);
 
   // Prevent flash of protected dashboard content before auth check completes or redirect fires
   if (isAuthLoading || (!user && !inAuthGroup)) {

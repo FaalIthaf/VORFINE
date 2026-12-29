@@ -1,11 +1,8 @@
-import { loadSecure } from "@/utils/storage";
 import {
-  emitInAppBanner,
-  ImmediateNotificationPayload,
-  PUSH_TOKEN_STORAGE_KEY,
-  PushRegistrationResult,
-  ReceivedNotificationEvent,
-  ScheduleNotificationPayload,
+    emitInAppBanner,
+    ImmediateNotificationPayload,
+    ReceivedNotificationEvent,
+    ScheduleNotificationPayload,
 } from "./notificationHelpers";
 
 export * from "./notificationHelpers";
@@ -117,6 +114,13 @@ export const cancelScheduledNotification = async (
   }
 };
 
+export const cancelAllScheduledNotifications = async (): Promise<void> => {
+  webTimers.forEach((timer) => {
+    clearTimeout(timer);
+  });
+  webTimers.clear();
+};
+
 export const subscribeNotificationReceived = (
   _listener: (notification: ReceivedNotificationEvent) => void,
 ): (() => void) => {
@@ -136,21 +140,3 @@ export const clearLastNotificationResponse = (): void => {};
 export const setAppBadgeCount = async (_count: number): Promise<void> => {
   // Tidak didukung standar di semua browser desktop
 };
-
-export const getStoredPushToken = async (): Promise<string | null> => {
-  try {
-    return await loadSecure(PUSH_TOKEN_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-};
-
-export const registerForPushNotificationsAsync =
-  async (): Promise<PushRegistrationResult> => {
-    return {
-      token: null,
-      status: "unsupported",
-      message:
-        "Pendaftaran Expo Push Token hanya tersedia di perangkat fisik Android/iOS (Development Build / APK). Pada Web Anda tetap dapat menguji pengiriman push dengan menempelkan token dari HP fisik.",
-    };
-  };

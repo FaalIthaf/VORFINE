@@ -42,6 +42,7 @@ export const HomeScreen: React.FC = () => {
   const {
     toggleCompleteSchedule,
     formattedSelectedDate,
+    currentTime,
     currentTimeStr,
     profiles,
     selectedProfileId,
@@ -211,10 +212,9 @@ export const HomeScreen: React.FC = () => {
   }, [transactions]);
 
   // 5. Multi-Period calculations for Harian, Bulanan, and Tahunan
-  const now = new Date();
-  const todayDay = now.getDate();
-  const todayMonth = now.getMonth();
-  const todayYear = now.getFullYear();
+  const todayDay = currentTime.getDate();
+  const todayMonth = currentTime.getMonth();
+  const todayYear = currentTime.getFullYear();
 
   const periodStats = useMemo(() => {
     let dExp = 0;
@@ -387,12 +387,6 @@ export const HomeScreen: React.FC = () => {
             />
           }
         >
-          {/*
-          <Button
-            title="Buka Data Users"
-            onPress={() => router.push("/users")}
-          />*/}
-
           {/* Card 1: Total Saldo */}
           <BalanceCard
             title="Total Saldo"
